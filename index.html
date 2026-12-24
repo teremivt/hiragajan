@@ -1,0 +1,1239 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>ひらがじゃん</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#0b3d20; --surface:#14532d; --surface2:#0e4426;
+    --text:#f7f5ea; --dim:#b9d3c0; --border:#2c6e44;
+    --accent:#dc2626; --on-accent:#ffffff;
+    --tile:#fffbeb; --tile-ink:#1c1917; --tile-edge:#d6d3cd;
+    --gold:#fbbf24; --gold-ink:#451a03; --amber:#d97706;
+    --hint:#38bdf8; --err:#7f1d1d;
+    --radius:12px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#072815; --surface:#0e4426; --surface2:#0a3520;
+      --text:#f7f5ea; --dim:#a8c6b2; --border:#256b40;
+      --accent:#ef4444;
+    }
+  }
+  html,body{margin:0}
+  body{
+    font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN",system-ui,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.55;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+  .hidden{display:none!important}
+  main{margin:0 auto;width:100%;max-width:48rem;padding:0 12px 2rem}
+  header.top{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;padding:1rem 0 .5rem;flex-wrap:wrap}
+  header.top h1{font-size:1.5rem;font-weight:900;letter-spacing:.04em;margin:0}
+  .roundinfo{font-size:.875rem;color:var(--dim);font-weight:700}
+  .netbar{display:flex;align-items:center;gap:.45rem;font-size:.75rem;font-weight:700;color:var(--dim)}
+  .dot{width:.6rem;height:.6rem;border-radius:50%;background:#bbb;flex:none}
+  .dot.on{background:#3ddc97}.dot.wait{background:#ffd93b}
+  .notice{background:var(--err);border-radius:8px;padding:.5rem .75rem;font-size:.875rem;font-weight:700;margin:0 0 .5rem}
+  p.lead{margin:0 0 .75rem;font-size:1rem}
+  label.flabel{display:block;font-size:.875rem;font-weight:700;margin:0 0 .25rem}
+  #in-name{
+    width:100%;border:1px solid var(--border);border-radius:8px;background:var(--tile);
+    color:var(--tile-ink);padding:.5rem .75rem;font-size:1.125rem;font-weight:700;font-family:inherit;margin-bottom:1rem;
+  }
+  #in-name::placeholder{font-weight:400;color:#78716c}
+  #in-name:disabled{opacity:.6}
+  .seats{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+  .seat{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);padding:.75rem}
+  .seat .lab{font-size:.75rem;font-weight:700;color:var(--dim)}
+  .seat .nm{font-size:1.125rem;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seat .nm.empty{color:var(--dim);font-weight:700}
+  .seat .wn{font-size:.875rem;color:var(--dim)}
+  .tag-cpu,.tag-you{font-size:.875rem;font-weight:700;color:var(--gold);margin-left:.25rem}
+  .btn{
+    border:1px solid var(--border);background:rgba(0,0,0,.3);color:var(--text);
+    border-radius:8px;padding:.375rem .75rem;font-size:.875rem;font-weight:700;cursor:pointer;font-family:inherit;
+  }
+  .btn-acc{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+  .btn-gold{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
+  .btn-amber{background:var(--amber);color:#fff;border-color:var(--amber)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-big{width:100%;margin-top:1rem;border-radius:var(--radius);padding:.75rem 1rem;font-size:1.25rem;font-weight:900}
+  .btn-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.25rem}
+  .small-note{font-size:.875rem;color:var(--dim);margin:.5rem 0 0}
+  /* ===== テーブル ===== */
+  .tablebox{border:1px solid var(--border);background:rgba(0,0,0,.15);border-radius:16px;padding:.5rem}
+  @media(min-width:640px){.tablebox{padding:.75rem}}
+  .midrow{display:flex;align-items:stretch;justify-content:center;gap:.5rem;margin-top:.5rem}
+  .centerbox{
+    flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.3);border-radius:var(--radius);padding:.75rem .5rem;text-align:center;
+  }
+  .centerbox .big{font-size:1.5rem;font-weight:900;line-height:1.3}
+  .centerbox .sub{font-size:.875rem;color:var(--dim)}
+  .centerbox .turnmsg{margin-top:.25rem;font-size:1rem;font-weight:700}
+  .panel{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);padding:.5rem}
+  .panel.turnp{border-color:var(--gold);background:#7c2d12;background:color-mix(in srgb,var(--surface) 55%,#7c2d12)}
+  .panel.sidep{width:6.5rem;flex:none}
+  @media(min-width:640px){.panel.sidep{width:8rem}}
+  .panel.widep{max-width:28rem;margin:0 auto;width:100%}
+  .pname{font-size:1rem;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .panel.center-name .pname{text-align:center}
+  .pmeta{font-size:.75rem;color:var(--dim)}
+  .panel.center-name .pmeta{text-align:center}
+  .backs{display:flex;flex-wrap:wrap;gap:2px;margin-top:.25rem}
+  .panel.center-name .backs{justify-content:center}
+  .back{display:inline-block;width:.75rem;height:1rem;border-radius:3px;background:#b91c1c}
+  .pond{display:grid;gap:2px;margin-top:0}
+  .pond.c6{grid-template-columns:repeat(6,20px);justify-content:center}
+  .pond.c3{grid-template-columns:repeat(3,20px);justify-content:center}
+  .melds{display:flex;gap:.375rem;flex-wrap:wrap}
+  .panel.sidep .melds{justify-content:center}
+  .meld{display:inline-flex;align-items:flex-end;gap:2px}
+  .meld.vert{flex-direction:column;align-items:center}
+  .meld .chip{border-radius:4px;padding:0 .25rem;font-size:10px;font-weight:900;color:#fff;line-height:1.5}
+  .meld .chip.pon{background:var(--amber)} .meld .chip.kan{background:var(--accent)}
+  .pondmeld{display:flex;align-items:flex-start;gap:.5rem;margin-top:.375rem}
+  .pondmeld .grow{flex:1;display:flex;justify-content:center}
+  .side-stack{display:flex;flex-direction:column;align-items:center;gap:.375rem;margin-top:.375rem}
+  /* ===== 牌 ===== */
+  .tile{
+    display:inline-flex;align-items:center;justify-content:center;background:var(--tile);color:var(--tile-ink);
+    font-weight:900;border-bottom-style:solid;border-color:var(--tile-edge);flex:none;
+    box-shadow:0 1px 2px rgba(0,0,0,.25);
+  }
+  .tile.xs{width:20px;height:24px;font-size:13px;border-radius:4px;border-bottom-width:2px}
+  .tile.sm{width:28px;height:36px;font-size:18px;border-radius:6px;border-bottom-width:3px}
+  .tile.md{width:36px;height:44px;font-size:22px;border-radius:6px;border-bottom-width:4px}
+  button.tile{cursor:pointer;font-family:inherit;padding:0}
+  .tile.sel{border-color:#f59e0b;outline:2px solid var(--gold);outline-offset:0;transform:translateY(-4px)}
+  .tile.dimmed{outline:2px solid var(--gold)}
+  .tile.glow{outline:3px solid var(--hint);box-shadow:0 0 10px 2px rgba(56,189,248,.7)}
+  /* ===== 自分の手牌 ===== */
+  .handhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin:0 0 .25rem}
+  .handhead .t{font-size:.875rem;font-weight:700}
+  .handhead .t .sub{font-weight:400;color:var(--dim);margin-left:.5rem}
+  .badge-tsumo{background:var(--gold);color:var(--gold-ink);border-radius:999px;padding:.125rem .5rem;font-size:.75rem;font-weight:900}
+  .handrow{display:flex;flex-wrap:nowrap;align-items:flex-end;gap:2px}
+  .handcell{min-width:0;flex:1;touch-action:none;user-select:none;-webkit-user-select:none}
+  .handcell.gap{margin-left:.5rem}
+  .handcell.dragging{z-index:2;opacity:.7}
+  .handcell.dragging .tile{transform:scale(1.05)}
+  .handcell .tile.hand{width:100%;height:48px;font-size:22px;border-radius:8px;border-bottom-width:4px}
+  @media(min-width:640px){.handcell .tile.hand{height:56px;font-size:28px}}
+  .handmelds{display:flex;gap:.5rem;margin-left:.5rem;flex:none;align-items:flex-end}
+  .banner{background:rgba(0,0,0,.25);border-radius:var(--radius);padding:.75rem;margin-top:.75rem;text-align:center}
+  .banner .win{font-size:1.5rem;font-weight:900;color:var(--gold);margin:0}
+  .banner .plain{font-size:1.5rem;font-weight:900;margin:0}
+  .winhand{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;gap:2px;margin-top:.5rem}
+  .winhand .wgroup{display:inline-flex;gap:2px}
+  .winhand .wgap{margin-left:14px}
+  .claimmsg{display:flex;align-items:center;justify-content:center;gap:.5rem;font-size:1.125rem;font-weight:700;margin:0}
+  .sortrow{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
+  .logbox{background:rgba(0,0,0,.25);border-radius:var(--radius);padding:.5rem .75rem;margin-top:.5rem}
+  .logbox ul{list-style:none;margin:0;padding:0;font-size:.875rem;color:var(--dim)}
+  .logbox li{margin:.125rem 0}
+  details.rules{background:rgba(0,0,0,.25);border-radius:var(--radius);padding:.5rem .75rem;margin-top:1.5rem}
+  details.rules summary{cursor:pointer;padding:.25rem 0;font-size:1rem;font-weight:700;min-height:2rem}
+  details.rules .body{font-size:.875rem;line-height:1.7;color:var(--dim);padding-bottom:.5rem}
+  details.rules .body p{margin:.5rem 0}
+  details.rules a{color:var(--hint)}
+  .backlobby{display:flex;justify-content:center;margin-top:1.5rem}
+  .backlobby .btn{border-radius:var(--radius);padding:.625rem 1.25rem;font-size:1rem}
+  footer.arena{border-top:1px solid var(--border);margin-top:2rem;padding:1rem 0 .5rem;text-align:center}
+  footer.arena p{font-size:.875rem;font-weight:700;white-space:nowrap;margin:0}
+  @media(max-width:400px){footer.arena p{font-size:12px}}
+  footer.arena a{color:var(--hint)}
+  @media (prefers-reduced-motion: reduce){
+    .tile.sel{transform:none}
+    .handcell.dragging .tile{transform:none}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>ひらがじゃん</h1>
+    <span class="roundinfo" id="round-info">ロビー</span>
+  </header>
+  <p class="netbar"><span class="dot wait" id="net-dot"></span><span id="net-txt">接続中…</span></p>
+  <p class="notice hidden" id="notice" role="status"></p>
+  <div id="root"></div>
+
+  <details class="rules">
+    <summary>ルール</summary>
+    <div class="body">
+      <p>ひらがな牌120枚（あ〜ん45音×2、濁点・半濁点25音×1、ゃゅょっー×1）で遊ぶ麻雀風の言葉ゲーム。13枚配られて、自分の番に1枚引いて1枚捨てる。</p>
+      <p>あがりの形は「2文字の言葉×1組＋3文字の言葉×4組」。引いた牌であがればツモ、他の人の捨て牌であがればロン。ポン・カン・ロン・ツモは、日本語として成立していないとできないよ（ゲーム内の言葉リストで判定してる）。言葉になっていない組み合わせではボタン自体が出ない。</p>
+      <p>ポン：他の人の捨て牌＋自分の手牌2枚で言葉を作って公開する。そのまま自分の番になって1枚捨てる。</p>
+      <p>テーブルの見方：捨て牌（河）はその人の前に格子で並び、全員分とも自分から見た普通の向き（回転なし）で表示されるよ。鳴いた組（ポン・カン）は河とは別の場所に置かれ、ポン／カンのラベルが付くよ。捨て牌と鳴いた組が混ざることはないよ。</p>
+      <p>カン：4文字以上の言葉を公開すると成立。（文字数−3）枚ぶん追加で牌を引ける。</p>
+      <p>七対子（チートイツ）：2文字の言葉×7組でもあがれる（ポン・カンしていないとき）。</p>
+      <p>手牌の並び替え：自分の牌はつかんで左右に動かすと好きな順番に並び替えられる。牌は一瞬で切り替わらず、すべるように移動するよ。手牌は麻雀みたいに3枚ずつのグループ＋最後の組で表示される。「七対子の並びにする」ボタンを押すと、間隔が2枚ずつのグループ＋最後の1枚（2・2・2・2・2・2・1）の区切りになるよ（この間隔の変更自体で牌の順序は変わらない）。並び替えた順番は次のツモでもそのまま保たれるよ。ログの上の「50音順に整列」ボタンで自動整列に戻せる。「七対子の並びにする」ボタンは、牌の順序はそのままに間隔だけを2枚ずつの区切りに切り替えるボタンだよ。押すとボタンが「元に戻す」に変わって、もう一度押すと通常の3枚ずつの間隔に戻るよ。「ヒント」ボタン（手牌の横）を押すと、手牌の中で単語になる3文字の組が1組だけ青く光るよ。</p>
+      <p>牌が全部なくなったら流局。次の局は席順にスタートが回るよ。</p>
+      <p>参考：<a href="https://365.1122.blog/hiragajan/" target="_blank" rel="noreferrer">ひらがじゃんレビュー（ボドゲちゃんねる）</a>／<a href="https://comecoblog.com/hiragajan-original-yaku/" target="_blank" rel="noreferrer">牌の内訳と基本ルール（イラレノテラコヤ）</a></p>
+    </div>
+  </details>
+
+  <div class="backlobby hidden" id="back-lobby-wrap">
+    <button type="button" class="btn" id="btn-back-lobby">ロビーに戻る</button>
+  </div>
+
+  <footer class="arena">
+    <p>テレみゲームアリーナ｜<a href="https://teremivt.github.io/" target="_blank" rel="noopener noreferrer">https://teremivt.github.io/</a></p>
+  </footer>
+</main>
+
+<script>
+"use strict";
+/* ================= 牌・言葉リスト（元のスペースの game.ts から移植） ================= */
+var BASE_TILES = ["あ","い","う","え","お","か","き","く","け","こ","さ","し","す","せ","そ","た","ち","つ","て","と","な","に","ぬ","ね","の","は","ひ","ふ","へ","ほ","ま","み","む","め","も","や","ゆ","よ","ら","り","る","れ","ろ","わ","ん"];
+var DAKUTEN_TILES = ["が","ぎ","ぐ","げ","ご","ざ","じ","ず","ぜ","ぞ","だ","ぢ","づ","で","ど","ば","び","ぶ","べ","ぼ","ぱ","ぴ","ぷ","ぺ","ぽ"];
+var SMALL_TILES = ["ゃ","ゅ","ょ","っ","ー"];
+var SEAT_COUNT = 4, HAND_SIZE = 13;
+var TILE_ORDER = {};
+BASE_TILES.concat(DAKUTEN_TILES, SMALL_TILES).forEach(function(t,i){ TILE_ORDER[t]=i; });
+function tileOrder(t){ var v = TILE_ORDER[t]; return v === undefined ? 999 : v; }
+function sortTiles(tiles){ return tiles.slice().sort(function(a,b){ return tileOrder(a)-tileOrder(b); }); }
+function buildWall(){
+  var wall = [];
+  BASE_TILES.forEach(function(t){ wall.push(t,t); });
+  wall = wall.concat(DAKUTEN_TILES, SMALL_TILES);
+  for (var i = wall.length-1; i>0; i--){ var j = Math.floor(Math.random()*(i+1)); var tmp=wall[i]; wall[i]=wall[j]; wall[j]=tmp; }
+  return wall;
+}
+var WORDS = "あい,あお,あか,あき,あさ,あし,あじ,あと,あな,あね,あみ,あめ,あゆ,あわ,いか,いき,いけ,いし,いす,いち,いと,いぬ,いね,いま,いも,いろ,いわ,うえ,うお,うし,うそ,うた,うで,うま,うみ,うめ,うら,えき,えさ,えだ,えび,えり,えん,おか,おく,おけ,おと,おに,おび,おや,おり,かい,かお,かき,かげ,かご,かさ,かぜ,かた,かど,かぶ,かま,かみ,かめ,かも,かわ,かね,かん,きく,きず,きじ,きた,きぬ,きば,きみ,きり,きん,くき,くぎ,くさ,くし,くじ,くせ,くち,くつ,くに,くび,くま,くも,くら,くり,くろ,くわ,ぐち,けが,けさ,けた,けん,げた,こい,こえ,こけ,ここ,こし,こつ,こな,こぶ,こま,こめ,ごま,ごみ,ごむ,さい,さか,さき,さく,さけ,さと,さば,さら,さる,さわ,しお,しか,しき,しそ,した,しな,しば,しま,しみ,しも,しり,しる,しろ,しわ,しん,じき,じく,じこ,じつ,じみ,じん,すえ,すき,すし,すじ,すす,すそ,すな,すね,すみ,すず,せき,せと,せみ,せり,せわ,せん,そと,そで,そば,そら,そり,そん,たき,たけ,たこ,たて,たな,たに,たね,たま,たび,たる,たれ,ちず,ちち,ちり,つき,つな,つば,つま,つみ,つめ,つゆ,つり,つる,てま,てら,てん,とき,とく,とげ,とこ,とし,とら,とり,とも,なか,なす,なぞ,なつ,なに,なな,なべ,なま,なみ,なわ,にく,にし,にじ,にせ,にち,にら,にわ,ぬし,ぬの,ぬま,ねぎ,ねこ,ねじ,ねた,ねつ,ねん,はえ,はか,はぎ,はこ,はし,はじ,はす,はた,はち,はつ,はと,はな,はね,はは,はば,はま,はら,はり,はる,はれ,はん,ひげ,ひざ,ひじ,ひふ,ひび,ひま,ひめ,ひも,ひる,ふく,ふじ,ふた,ふだ,ふち,ふで,ふな,ふね,ふみ,ふゆ,ふろ,へそ,へた,へび,へま,へや,へら,へり,へん,ほこ,ほし,ほね,ほぼ,ほら,ほり,ほん,まえ,まき,まく,まご,ます,まち,また,まつ,まど,まま,まめ,まゆ,まり,まる,まん,みぎ,みち,みつ,みな,みね,みの,みみ,みや,みず,みせ,みそ,むぎ,むし,むち,むね,むら,むり,むれ,むろ,めし,めす,めも,めん,もじ,もず,もち,もつ,もと,もの,もも,もり,もれ,もん,やぎ,やく,やし,やつ,やに,やね,やぶ,やぼ,やま,やみ,やや,やり,ゆか,ゆき,ゆげ,ゆず,ゆば,ゆみ,ゆめ,ゆり,よい,よき,よく,よし,よせ,よそ,よみ,よめ,より,よる,よん,わき,わく,わけ,わざ,わし,わた,わな,わに,わり,わら,われ,のり,あいす,あおい,あかい,あかね,あかり,あくま,あさひ,あした,あじさい,あせも,あそび,あたま,あつい,あなご,あにめ,あひる,あぶら,あまり,あんず,いちご,いなか,いのち,いろり,いわし,うさぎ,うしろ,うどん,うなぎ,うまい,えいが,えいご,えがお,えのぐ,おかし,おかず,おかね,おこめ,おさけ,おさら,おさる,おしろ,おすし,おせち,おせわ,おそば,おたま,おちば,おちゃ,おとこ,おとめ,おとな,おなか,おなじ,おばけ,おひる,おふろ,おまけ,おもい,おもち,おもて,おやつ,おやじ,かえる,かがみ,かたな,かばん,かぶと,かめら,かもめ,かわら,かんじ,きいろ,きかい,きしゃ,きずな,きせつ,きつね,きっぷ,きのこ,きもの,きゃく,きゅうり,きりん,くすり,くちびる,くもり,くろい,くんれん,けーき,けがわ,けしき,けむり,けんか,けんきゅう,こあら,こおり,こくご,こども,こなごな,こはく,こばん,こまいぬ,こめや,こもり,こやし,こよい,これら,こんき,こんしゅう,こんにちは,ごはん,ごみばこ,ごほうび,さいふ,さかな,さくら,さけや,さとう,さばく,さびしい,さむい,さわぐ,さわやか,しかく,しごと,しずく,しぜん,したく,しつもん,しっぽ,しめじ,しもやけ,しろい,しんごう,しんぶん,じかん,じしょ,じしん,じゅぎょう,じゆう,じゅんび,すいか,すいとう,すいみん,すうじ,すがた,すずめ,すてき,すなどけい,すなば,すぱい,すもう,すりっぱ,せいかつ,せいと,せかい,せきにん,せっけん,せつめい,せなか,せんす,せんせい,せんたく,せりふ,せんろ,そうじ,そうめん,そつぎょう,そふぼ,そらまめ,そんしつ,ぞうきん,ぞうり,たいこ,たいしょ,たかい,たから,たきび,たたみ,たぬき,たまご,たまねぎ,たんじょうび,たんぼ,たんぽぽ,ちから,ちきゅう,ちちおや,ちとせ,ちまき,ちょうし,ちょうちょ,ちりがみ,ちりとり,ちんぴら,ついたち,つうがく,つうやく,つくえ,つくし,つづき,つつじ,つつみ,つばさ,つばめ,つぶやき,つぼみ,つまさき,つまみ,つめたい,つよい,つゆくさ,つらい,つらら,つりがね,つりばし,つるはし,てあし,てあらい,てがみ,てがら,てくび,てさげ,てすり,てそう,てちょう,てつだい,てづくり,てぬぐい,てぶくろ,てほどき,てまき,てまひま,てまり,てれび,てんいん,てんき,てんし,てんじ,てんすう,てんてき,てんぷら,てんぼう,でぐち,でまえ,でんき,でんしゃ,でんし,でんち,でんわ,とあみ,といれ,とうき,とうげ,とうし,とうふ,とうぶん,とうみん,とうもろこし,とうや,とうゆ,とうろく,とおか,とおく,とおり,とおめ,とかい,とくい,とくぎ,とくしゅ,とくてん,とくべつ,とくほん,とけい,とこや,とこよ,とざん,としょ,としより,とちゅう,とっきゅう,とつぜん,とどけ,とまと,とんぼ,とんかつ,なかま,なかみ,なすび,なっとう,ななつ,なふだ,なまえ,なまこ,なみき,なみだ,なめこ,なわとび,にぎり,にぼし,にもつ,にんじん,にんにく,ぬいぐるみ,ぬかみそ,ぬくもり,ねがい,ねずみ,ねぼう,ねむい,ねんど,のはら,のりまき,のりもの,はがき,はかせ,はさみ,はしご,はたけ,はちみつ,はなび,はにわ,はぶらし,はみがき,はやし,ひかり,ひざし,ひじき,ひたい,ひだり,ひつじ,ひとみ,ひとり,ひなた,ひのき,ひばり,ひまわり,ひみつ,ひゃく,ひやけ,ひらがな,ひるま,ひろい,ひろば,ふうせん,ふうとう,ふうりん,ふくし,ふくしゅう,ふくそう,ふくぶくろ,ふくろ,ふくわらい,ふしぎ,ふたつ,ふたり,ふつう,ふでばこ,ふとん,ふぶき,ふるい,ふろしき,ふんすい,へいわ,へんじ,へんか,へんしん,ほうき,ほうし,ほうせき,ほうたい,ほうちょう,ほうれんそう,ほおずき,ほたて,ほたる,ほんき,まくら,まつり,まほう,まんが,まんげつ,まんぞく,まちがい,まちなか,まつげ,まつたけ,まゆげ,まめまき,みかん,みかづき,みかた,みぎて,みぎがわ,みぎした,みしん,みじかい,みずぎ,みずたま,みずでっぽう,みそしる,みどり,みなみ,みなと,みらい,みりん,みんか,むかし,むかえ,むぎちゃ,むぎわら,むしば,むすめ,むすこ,むずかしい,むらさき,むしめがね,めがね,めだか,めだま,めろん,めんきょ,めんぼう,もうふ,もぐら,もっと,もなか,もみじ,もんく,やかん,やさい,やさしい,やたい,やっぱり,やなぎ,やまびこ,やまもり,やもり,やわらかい,ゆうえき,ゆうがた,ゆうき,ゆうしょう,ゆうひ,ゆうべ,ゆうめい,ゆかた,ゆきだるま,ゆきやま,ゆきまつり,ゆっくり,ゆとり,ゆびわ,ゆりかご,ゆれる,よあけ,ようい,ようき,ようこそ,ようじ,ようす,ようふく,よてい,よなか,よのなか,よやく,よゆう,よろい,よろこび,らくがき,らくご,らくだ,らじお,らっぱ,らんぼう,らんよう,りそう,りぞーと,りっぱ,りぼん,りゃくご,りょうり,りょかん,りょこう,りょくちゃ,りんご,りんじ,りんす,りんね,るすばん,るつぼ,るびー,るり,れいぎ,れもん,れんが,れんしゅう,れんず,れんらく,ろうか,ろうそく,ろーらー,ろくおん,ろくが,ろじうら,ろてん,ろめん,わかい,わかめ,わかれ,わがし,わがまま,わさび,わしつ,わしょく,わすれもの,わたあめ,わたがし,わだい,わなげ,わらう,わりと,わるい,わんわん,あいさつ,あいじょう,あいちゃく,あいぼう,あいまい,あいよう,あさがお,あさごはん,あたたかい,あたらしい,ありがとう,あんしん,あんぜん,あんない,いいえ,いきもの,いきいき,いきなり,いちねん,いちにち,いちばん,いちぶ,いちめん,いちもん,いっしょ,いっち,いっぱい,いっぱん,いっぽう,いらっしゃい,いろいろ,いろえんぴつ,いろがみ,いわゆる,いんしょく,いんたい,うきわ,うぐいす,うごき,うそつき,うちあわせ,うちゅう,うっかり,うつくしい,うでどけい,うまれ,うらやましい,うれしい,うわさ,うんき,うんこう,うんそう,うんてん,うんどう,うんめい,えきたい,えきいん,えだまめ,えのきだけ,えびふらい,えほうまき,えほん,えらぶ,えりまき,えんげき,えんそく,えんぴつ,おいしい,おいわい,おうさま,おうじ,おうえん,おおあめ,おおい,おおきい,おおきな,おおごえ,おおさわぎ,おおぞら,おおはし,おおみそか,おおや,おおわらい,おかあさん,おかえり,おかねもち,おかわり,おきゃくさん,おくじょう,おくすり,おくりもの,おこづかい,おこめ,おさかな,おさんぽ,おしごと,おしらせ,おじいさん,おじさん,おじょうさん,おせんべい,おせんたく,おそうじ,おそろい,おたから,おたがい,おたのしみ,おたまじゃくし,おちゃわん,おてら,おてんき,おとしだま,おとうさん,おとこのこ,おんなのこ,おにぎり,おねえさん,おにいさん,おばあさん,おばさん,おべんとう,おまつり,おみやげ,おもちゃ,おもいで,おもいやり,おやすみ,おゆうぎ,おんがく,おんせん,かいしゃ,かいぎ,かいけつ,かいしゅう,かいせつ,かいだん,かいてん,かいとう,かいふく,かいほう,かいもの,かいがん,かいけい,かいさつ,かいじょう,かいぜん,かいはつ,かいてき,かがく,かがやき,かがみもち,かきあげ,かきごおり,かきね,かきとり,かくご,かくしん,かくじつ,かくせい,かくとく,かくにん,かくべつ,かくめい,かくやす,かくりつ,かくれんぼ,がっこう,がくせい,がくねん,さくらんぼ,さんすう,さんか,さんこう,さんせい,さんそ,さんちょう,さんにん,さんまい,さんまん,しあわせ,しあい,しあげ,しあさって,しあん,しかい,しかけ,しかた,しかも,しめい,しめきり,しめす,しめじ,しめん,しもん,しゃいん,しゃかい,しゃしん,しゃちょう,しゃせん,しゃそう,しゃたい,しゃたく,しゃち,しゃちほこ,しゃっきん,しゅうかく,しゅうかん,しゅうきょう,しゅうごう,しゅうしょく,しゅうにゅう,しゅうのう,しゅうへん,しゅうまつ,しゅうり,しゅうりょう,しゅうろう,しゅくだい,しゅくじつ,しゅくはく,しゅくふく,しゅくめい,しゅくやく,すいえい,すいじ,すいぞくかん,すいちゅう,すいはんき,すいへいせん,すいようび,すいり,すいれん,すいろ,すうがく,すうじつ,せいかい,せいかく,せいきゅう,せいぎ,せいけつ,せいげん,せいこう,せいさく,せいさん,せいざ,せいしき,せいしつ,せいしゅん,せいしん,せいじ,せいじか,せいじつ,せいじゅく,せいじょう,せいじん,せいじんしき,せいすう,せいそう,せいぞう,せいぞろい,せいぞん,せいたい,せいたん,せいだい,せいち,せいちょう,せいてん,せいとう,せいとん,せいど,せいどう,たからもの,たからくじ,たんい,たんけん,たんご,たんじゅん,たんとう,たんにん,たんのう,たんぴん,たんぽ,たんまつ,たんめい,たんもの,たんよく,たんりょく,たんれん,ちあん,ちいき,ちいく,ちいさい,ちいさな,ちえん,ちからもち,ちかく,ちかごろ,ちかじか,ちかづく,ちかてつ,ちかみち,ちきん,ちくさん,ちくしょう,ちくじ,ちくじょう,ちくせき,ちくたん,ちくでん,ちくでんち,ちけい,ちけん,つうしん,つうじょう,つうたつ,つうち,つうちょう,つうでん,つうねん,つうはん,つうふう,つうぶん,つうほう,つうめい,てんきよほう,てんきん,てんけい,てんけん,てんこう,てんごく,てんさい,てんさく,てんしゅ,てんせい,てんせき,てんそう,てんたい,てんてん,てんと,てんとう,てんにん,てんにゅう,てんねん,てんのう,てんぱん,てんびん,てんぷく,てんぷら,とうきゅう,とうぎ,とうぎゅう,とうぎょ,とうけい,とうけつ,とうけん,とうげい,とうげつ,とうげん,とうげんきょう,とうこ,ながい,ながぐつ,ながさ,ながし,ながじかん,ながそで,ながねん,ながばなし,ながびく,ながぶろ,ながれ,ながれぼし,にちじょう,にちや,にっき,にっけい,にっこう,にっこうよく,にっこり,にっし,にっしゃ,にっしょく,にっしん,にっしんげっぽ,にっすう,にっせん,にってい,にっとう,にっぽ,にっぽう,はつおん,はつか,はつが,はつぎ,はつげん,はつこい,はつでん,はつでんしょ,はつねつ,はつはる,はつばい,はつひので,はつひ,はつふゆ,はつまご,はつみみ,はつめい,はつもうで,じてんしゃ,としょかん,びょういん,ゆうびんきょく,どうぶつえん,こんびに,れすとらん,ほてる,えいがかん,あかちゃん,せんたくき,れいぞうこ,でんしれんじ,けしごむ,ものさし,たおる,べっど,てーぶる,かーてん,ぱそこん,すまほ,のーと,あるばむ,せんぷうき,うちわ".split(",");
+var WORD_TILES = WORDS.map(function(w){ return Array.from(w); });
+var WORD_KEYS = {};
+WORDS.forEach(function(w){ WORD_KEYS[sortTiles(Array.from(w)).join("")] = true; });
+function isWord(tiles){ if (tiles.length < 2) return false; return !!WORD_KEYS[sortTiles(tiles).join("")]; }
+function removeOne(hand, tile){ var i = hand.indexOf(tile); if (i<0) return false; hand.splice(i,1); return true; }
+function takeWord(tiles, word){
+  var rest = tiles.slice();
+  for (var k=0;k<word.length;k++){ var i = rest.indexOf(word[k]); if (i<0) return null; rest.splice(i,1); }
+  return rest;
+}
+function partitionWords(tiles, groupsLeft, pairsLeft){
+  if (tiles.length === 0) return groupsLeft === 0 && pairsLeft === 0;
+  if (groupsLeft === 0) return false;
+  var first = tiles[0];
+  for (var wi=0; wi<WORD_TILES.length; wi++){
+    var word = WORD_TILES[wi];
+    if (word.indexOf(first) < 0) continue;
+    var isPair = word.length === 2;
+    if (isPair && pairsLeft === 0) continue;
+    if (!isPair && pairsLeft === groupsLeft) continue;
+    var rest = takeWord(tiles, word);
+    if (rest && partitionWords(rest, groupsLeft-1, isPair ? pairsLeft-1 : pairsLeft)) return true;
+  }
+  return false;
+}
+function canFormWords(hand, melds){
+  for (var i=0;i<melds.length;i++){ if (!isWord(melds[i].tiles)) return false; }
+  var groups = 5 - melds.length;
+  if (groups < 1) return false;
+  if (hand.length !== 3*(groups-1)+2 && !(melds.length === 0 && hand.length === 14)) return false;
+  if (partitionWords(hand.slice(), groups, 1)) return true;
+  if (melds.length === 0 && hand.length === 14) return partitionWords(hand.slice(), 7, 7);
+  return false;
+}
+function canRon(hand, melds, tile){ return canFormWords(hand.concat([tile]), melds); }
+function findPonTiles(hand, tile){
+  for (var i=0;i<hand.length;i++) for (var j=i+1;j<hand.length;j++){
+    if (isWord([hand[i], hand[j], tile])) return [hand[i], hand[j]];
+  }
+  return null;
+}
+function findHintGroups(hand){
+  var used = hand.map(function(){ return false; });
+  var groups = [];
+  for (var wi=0; wi<WORD_TILES.length; wi++){
+    if (groups.length >= 1) break;
+    var word = WORD_TILES[wi];
+    if (word.length !== 3) continue;
+    var taken = {}, idxs = [], ok = true;
+    for (var k=0;k<word.length;k++){
+      var t = word[k], found = -1;
+      for (var j=0;j<hand.length;j++){ if (hand[j] === t && !used[j] && !taken[j]){ found = j; break; } }
+      if (found < 0){ ok = false; break; }
+      taken[found] = true; idxs.push(found);
+    }
+    if (ok){ idxs.forEach(function(i){ used[i] = true; }); groups.push(idxs); }
+  }
+  return groups;
+}
+/* ================= ゲーム状態（純粋ロジック） ================= */
+function emptyPlayerTiles(){ return { hand:[], melds:[], discards:[], customOrder:false, chiitoiGaps:false }; }
+function initialGame(){
+  return { phase:"lobby", players:[], hands:[emptyPlayerTiles(),emptyPlayerTiles(),emptyPlayerTiles(),emptyPlayerTiles()],
+    wall:[], turn:0, stage:"discard", claim:null, winner:null, drawnOut:false, starter:0,
+    wins:[0,0,0,0], round:0, log:[] };
+}
+function pushLog(g, line){ g.log = [line].concat(g.log).slice(0,40); }
+function seatNamesOf(S){ var out=[]; for (var i=0;i<SEAT_COUNT;i++) out.push(S.seats[i] ? S.seats[i].name : "席"+(i+1)); return out; }
+function nextPlayer(g, seat){
+  var order = g.players.length ? g.players : [seat];
+  var i = order.indexOf(seat);
+  return order[(i+1)%order.length];
+}
+function startRound(g, players, starter){
+  g.wall = buildWall();
+  g.hands = [emptyPlayerTiles(),emptyPlayerTiles(),emptyPlayerTiles(),emptyPlayerTiles()];
+  g.players = players.slice(); g.starter = starter; g.turn = starter;
+  g.stage = "discard"; g.claim = null; g.winner = null; g.drawnOut = false; g.phase = "playing";
+  for (var n=0;n<HAND_SIZE;n++) for (var s=0;s<players.length;s++){ var t = g.wall.pop(); if (t) g.hands[players[s]].hand.push(t); }
+  players.forEach(function(seat){ g.hands[seat].hand = sortTiles(g.hands[seat].hand); });
+  var first = g.wall.pop(); if (first) g.hands[starter].hand.push(first);
+  g.round += 1;
+  pushLog(g, "第"+g.round+"局スタート");
+}
+function finishWin(g, seat, type, fromSeat){
+  g.phase = "finished"; g.winner = { seat:seat, type:type, fromSeat:fromSeat };
+  g.wins[seat] = (g.wins[seat]||0)+1; g.claim = null;
+}
+function resolveClaim(g, names){
+  var claim = g.claim; if (!claim) return;
+  var order = [], cursor = claim.from;
+  for (var i=0;i<g.players.length-1;i++){ cursor = nextPlayer(g, cursor); order.push(cursor); }
+  var ronSeat = -1;
+  for (var k=0;k<order.length;k++){ if (claim.answers[order[k]] === "ron"){ ronSeat = order[k]; break; } }
+  if (ronSeat >= 0){
+    var p = g.hands[ronSeat], from = g.hands[claim.from];
+    removeOne(from.discards, claim.tile);
+    p.hand = p.customOrder ? p.hand.concat([claim.tile]) : sortTiles(p.hand.concat([claim.tile]));
+    pushLog(g, names[ronSeat]+" のロン！（"+names[claim.from]+" の「"+claim.tile+"」）");
+    finishWin(g, ronSeat, "ron", claim.from);
+    return;
+  }
+  if (claim.ponSeat !== null && claim.ponTiles){
+    var seat = claim.ponSeat, pp = g.hands[seat], ff = g.hands[claim.from];
+    claim.ponTiles.forEach(function(t){ removeOne(pp.hand, t); });
+    removeOne(ff.discards, claim.tile);
+    var meldTiles = sortTiles(claim.ponTiles.concat([claim.tile]));
+    pp.melds = pp.melds.concat([{ tiles: meldTiles, kind:"pon", calledTile: claim.tile }]);
+    pushLog(g, names[seat]+" がポン「"+meldTiles.join("")+"」");
+    g.claim = null; g.turn = seat; g.stage = "discard";
+    return;
+  }
+  g.claim = null;
+  var next = nextPlayer(g, claim.from);
+  g.turn = next; g.stage = "discard";
+  var np = g.hands[next], tile = g.wall.pop();
+  if (!tile){ g.phase = "finished"; g.drawnOut = true; pushLog(g, "牌がなくなって流局"); return; }
+  np.hand = np.customOrder ? np.hand.concat([tile]) : sortTiles(np.hand.concat([tile]));
+}
+function applyDiscard(g, seat, tile, names){
+  var p = g.hands[seat];
+  if (!p || !removeOne(p.hand, tile)) return false;
+  if (!p.customOrder) p.hand = sortTiles(p.hand);
+  p.discards = p.discards.concat([tile]);
+  pushLog(g, names[seat]+" が「"+tile+"」を捨てた");
+  var answers = [null,null,null,null];
+  answers[seat] = "pass";
+  for (var s=0;s<SEAT_COUNT;s++){ if (g.players.indexOf(s) < 0) answers[s] = "pass"; }
+  g.claim = { tile:tile, from:seat, answers:answers, ponTiles:null, ponSeat:null };
+  g.stage = "claim";
+  return true;
+}
+function applyKan(g, seat, tiles, names){
+  var p = g.hands[seat];
+  if (!p || tiles.length < 4) return null;
+  if (!isWord(tiles)) return null;
+  var handCopy = p.hand.slice();
+  for (var i=0;i<tiles.length;i++){ if (!removeOne(handCopy, tiles[i])) return null; }
+  var bonus = [];
+  for (var b=0;b<tiles.length-3;b++){ var t = g.wall.pop(); if (!t) break; bonus.push(t); }
+  p.hand = p.customOrder ? handCopy.concat(bonus) : sortTiles(handCopy.concat(bonus));
+  p.melds = p.melds.concat([{ tiles: sortTiles(tiles), kind:"kan" }]);
+  pushLog(g, names[seat]+" がカン「"+sortTiles(tiles).join("")+"」");
+  return bonus;
+}
+function applyTsumo(g, seat, names){ pushLog(g, names[seat]+" のツモあがり！"); finishWin(g, seat, "tsumo", null); }
+function applyReorder(g, seat, order){
+  var p = g.hands[seat];
+  if (!p || order.length !== p.hand.length) return false;
+  if (sortTiles(order).join(" ") !== sortTiles(p.hand).join(" ")) return false;
+  p.hand = order.slice(); p.customOrder = true; p.chiitoiGaps = false;
+  return true;
+}
+function applySortHand(g, seat){ var p = g.hands[seat]; if (!p) return false; p.hand = sortTiles(p.hand); p.customOrder = false; p.chiitoiGaps = false; return true; }
+function applyChiitoiOrder(g, seat){ var p = g.hands[seat]; if (!p) return false; p.customOrder = true; p.chiitoiGaps = true; return true; }
+function applyResetGaps(g, seat){ var p = g.hands[seat]; if (!p) return false; p.chiitoiGaps = false; return true; }
+/* CPU */
+function tileScore(tile, hand){
+  var same = hand.filter(function(t){ return t === tile; }).length;
+  var score = same*3;
+  if (BASE_TILES.indexOf(tile) >= 0) score += 1;
+  return score;
+}
+function cpuPickDiscard(hand){
+  var worst = hand[0] || "", worstScore = Infinity;
+  hand.forEach(function(tile){ var s = tileScore(tile, hand) + Math.random()*0.6; if (s < worstScore){ worstScore = s; worst = tile; } });
+  return worst;
+}
+function cpuDecideClaim(hand, melds, tile){
+  if (canFormWords(hand.concat([tile]), melds)) return { kind:"ron" };
+  if (hand.length >= 2 && melds.length < 4){
+    var ponTiles = findPonTiles(hand, tile);
+    if (ponTiles) return { kind:"pon", ponTiles: ponTiles };
+  }
+  return { kind:"pass" };
+}
+function driveCpu(S){
+  var g = S.game, names = seatNamesOf(S), guard = 0;
+  while (g.phase === "playing" && guard++ < 300){
+    if (g.stage === "claim" && g.claim){
+      var progressed = false;
+      for (var i=0;i<g.players.length;i++){
+        var seat = g.players[i];
+        if (seat === g.claim.from || g.claim.answers[seat] !== null) continue;
+        if (!S.seats[seat] || !S.seats[seat].cpu) continue;
+        var p = g.hands[seat]; if (!p) continue;
+        var decision = cpuDecideClaim(p.hand, p.melds, g.claim.tile);
+        if (decision.kind === "pon" && decision.ponTiles){
+          if (g.claim.ponSeat === null){ g.claim.answers[seat] = "pon"; g.claim.ponSeat = seat; g.claim.ponTiles = decision.ponTiles; }
+          else g.claim.answers[seat] = "pass";
+        } else g.claim.answers[seat] = decision.kind;
+        progressed = true;
+      }
+      var waiting = g.players.some(function(s){ return s !== g.claim.from && g.claim.answers[s] === null; });
+      if (!waiting){ resolveClaim(g, names); continue; }
+      if (!progressed) return;
+      continue;
+    }
+    var turnSeat = g.turn;
+    if (!S.seats[turnSeat] || !S.seats[turnSeat].cpu) return;
+    var tp = g.hands[turnSeat];
+    if (!tp || tp.hand.length === 0) return;
+    if (canFormWords(tp.hand, tp.melds)){ applyTsumo(g, turnSeat, names); continue; }
+    var tile = cpuPickDiscard(tp.hand);
+    if (!applyDiscard(g, turnSeat, tile, names)) return;
+  }
+}
+</script>
+
+<script>
+"use strict";
+/* ================= 自分 ================= */
+function rid(){ return Math.random().toString(36).slice(2,10); }
+function getPlayerId(){
+  var key = "hg2-player-id", id = null;
+  try { id = localStorage.getItem(key); } catch(e){}
+  if (!id){ id = "p-" + rid() + "-" + Date.now().toString(36); try { localStorage.setItem(key, id); } catch(e){} }
+  return id;
+}
+var me = { id: getPlayerId(), name: "" };
+var joinTs = Date.now();
+/* 表示ガード: 名前欄は空欄スタートで自動入力は一切しない（漏れる経路を作らない）。
+   さらに「本名らしき表示」（漢字のみの姓名形式）は表示側でも「テレみ」に置換する。 */
+var HANDLE_NAME = "テレみ";
+function guardName(n){
+  var s = String(n == null ? "" : n).trim().slice(0, 12);
+  if (/^[一-龯々]{1,3}[\s　][一-龯々]{1,3}$/.test(s)) return HANDLE_NAME;
+  return s;
+}
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+
+/* ================= 共有状態（MQTT・固定ルーム1つ） ================= */
+var VER = 1;
+var S = null;               // {ver, hostId, seats, game, lastSeen}
+var SStamp = 0;
+var stateReceived = false;
+var presence = {};          // pid -> {name, ts, joinTs}
+var STALE_MS = 3 * 60 * 1000;
+var PRESENCE_ALIVE_MS = 20000;
+function initialShared(hostId){
+  return { ver: VER, hostId: hostId, seats: [null,null,null,null], game: initialGame(), lastSeen: {} };
+}
+function presenceAlive(pid){ var pr = presence[pid]; return !!pr && (Date.now() - pr.ts) < PRESENCE_ALIVE_MS; }
+function presenceSeen(pid){ var pr = presence[pid]; return pr ? pr.ts : 0; }
+function isAbandoned(st){
+  if (!st) return false;
+  var humans = st.seats.filter(function(s){ return s && !s.cpu; });
+  if (humans.length === 0) return false;
+  var seenMap = st.lastSeen || {};
+  return humans.every(function(p){
+    var seen = Math.max(presenceSeen(p.pid), seenMap[p.pid] || 0);
+    return Date.now() - seen > STALE_MS;
+  });
+}
+function mySeatIdx(){
+  if (!S) return null;
+  for (var i=0;i<SEAT_COUNT;i++){ if (S.seats[i] && S.seats[i].pid === me.id) return i; }
+  return null;
+}
+function driverId(){
+  if (!S) return null;
+  if (presenceAlive(S.hostId)) return S.hostId;
+  for (var i=0;i<SEAT_COUNT;i++){
+    var s = S.seats[i];
+    if (s && !s.cpu && presenceAlive(s.pid)) return s.pid;
+  }
+  return null;
+}
+function amDriver(){ return !!S && driverId() === me.id; }
+
+/* ================= アクション適用（ドライバ側でのみ実行） ================= */
+function mustSeat(st, pid){
+  for (var i=0;i<SEAT_COUNT;i++){ if (st.seats[i] && st.seats[i].pid === pid) return i; }
+  return null;
+}
+function applyAction(act){
+  var kind = act.kind;
+  if (kind === "resetTable"){
+    if (!S || mustSeat(S, act.playerId) === null) return "席に座っている人だけがリセットできます";
+    var host = act.playerId;
+    S = initialShared(host);
+    return null;
+  }
+  if (!S){
+    if (kind === "joinSeat"){
+      S = initialShared(act.playerId);
+    } else return "まだテーブルが開いていません";
+  }
+  var st = S, g = st.game, names = seatNamesOf(st);
+  switch (kind){
+    case "joinSeat": {
+      if (isAbandoned(st)){
+        var keepHost = act.playerId;
+        S = st = initialShared(keepHost); g = st.game; names = seatNamesOf(st);
+      }
+      if (g.phase === "playing") return "対局中は席に入れません";
+      var existing = mustSeat(st, act.playerId);
+      if (existing !== null && existing !== act.seat) return "すでに別の席に座っています";
+      var seat = st.seats[act.seat];
+      if (seat && seat.pid !== act.playerId) return "その席は埋まっています";
+      st.seats[act.seat] = { pid: act.playerId, name: guardName(act.name), cpu: false };
+      st.lastSeen = st.lastSeen || {}; st.lastSeen[act.playerId] = Date.now();
+      return null;
+    }
+    case "leaveSeat": {
+      if (g.phase === "playing") return "対局中は席を離れられません";
+      var mine = mustSeat(st, act.playerId);
+      if (mine !== null) st.seats[mine] = null;
+      if (g.phase === "finished") st.game = initialGame();
+      return null;
+    }
+    case "addCpu": {
+      if (g.phase === "playing") return "対局中はCPUを追加できません";
+      if (st.seats[act.seat]) return "その席は埋まっています";
+      st.seats[act.seat] = { pid: "cpu:" + act.seat, name: "CPU" + (act.seat + 1), cpu: true };
+      return null;
+    }
+    case "removeCpu": {
+      if (g.phase === "playing") return "対局中はCPUを外せません";
+      if (!st.seats[act.seat] || !st.seats[act.seat].cpu) return "その席にCPUはいません";
+      st.seats[act.seat] = null;
+      return null;
+    }
+    case "start": {
+      if (g.phase === "playing") return "対局中です";
+      if (mustSeat(st, act.playerId) === null) return "まず席に座ってください";
+      var players = [];
+      st.seats.forEach(function(s, i){ if (s) players.push(i); });
+      if (players.length < 2) return "2人以上で始めてください（CPUも追加できます）";
+      var prevStarter = g.starter;
+      var starter = g.round === 0 ? players[0] : (players.find(function(p){ return p > prevStarter; }) !== undefined ? players.find(function(p){ return p > prevStarter; }) : players[0]);
+      startRound(g, players, starter);
+      g.log = [names[starter] + " からスタート"].concat(g.log).slice(0, 40);
+      return null;
+    }
+    case "discard": {
+      var ms = mustSeat(st, act.playerId);
+      if (ms === null || g.phase !== "playing" || g.stage !== "discard" || g.turn !== ms) return "今は捨てられません";
+      if (!applyDiscard(g, ms, act.tile, names)) return "その牌は手牌にありません";
+      return null;
+    }
+    case "claim": {
+      var cs = mustSeat(st, act.playerId);
+      if (cs === null || g.phase !== "playing" || g.stage !== "claim" || !g.claim) return "今は反応できません";
+      if (g.claim.from === cs) return "自分の捨て牌には反応できません";
+      if (g.claim.answers[cs] !== null) return "もう答えています";
+      var cp = g.hands[cs]; if (!cp) return "手牌がありません";
+      if (act.claimKind === "ron" && !canRon(cp.hand, cp.melds, g.claim.tile)) return "その牌ではあがれません";
+      if (act.claimKind === "pon"){
+        var tiles = act.ponTiles || [];
+        if (tiles.length !== 2) return "ポンには手牌から2枚選んでください";
+        if (g.claim.ponSeat !== null) return "先にポンした人がいます";
+        var copy = cp.hand.slice();
+        for (var i=0;i<tiles.length;i++){ var ix = copy.indexOf(tiles[i]); if (ix < 0) return "選んだ牌が手牌にありません"; copy.splice(ix,1); }
+        if (!isWord(tiles.concat([g.claim.tile]))) return "その3枚では言葉にならないのでポンできません";
+        g.claim.ponTiles = tiles; g.claim.ponSeat = cs;
+      }
+      g.claim.answers[cs] = act.claimKind;
+      return null;
+    }
+    case "kan": {
+      var ks = mustSeat(st, act.playerId);
+      if (ks === null || g.phase !== "playing" || g.stage !== "discard" || g.turn !== ks) return "今はカンできません";
+      var kp = g.hands[ks], kcopy = (kp ? kp.hand : []).slice(), kTiles = act.tiles || [];
+      for (var ki=0;ki<kTiles.length;ki++){ var kx = kcopy.indexOf(kTiles[ki]); if (kx < 0) return "選んだ牌が手牌にありません"; kcopy.splice(kx,1); }
+      if (!isWord(kTiles)) return "言葉として成立していないのでカンできません";
+      if (!applyKan(g, ks, kTiles, names)) return "カンできませんでした";
+      return null;
+    }
+    case "tsumo": {
+      var ts = mustSeat(st, act.playerId);
+      if (ts === null || g.phase !== "playing" || g.stage !== "discard" || g.turn !== ts) return "今はツモできません";
+      var tp2 = g.hands[ts];
+      if (!tp2 || !canFormWords(tp2.hand, tp2.melds)) return "言葉がそろっていないのでまだあがれません";
+      applyTsumo(g, ts, names);
+      return null;
+    }
+    case "reorder": {
+      var rs = mustSeat(st, act.playerId);
+      if (rs === null || g.phase !== "playing" || g.players.indexOf(rs) < 0) return "今は並び替えできません";
+      if (!applyReorder(g, rs, act.order || [])) return "手牌と違う並びが送られました";
+      return null;
+    }
+    case "sort": {
+      var ss = mustSeat(st, act.playerId);
+      if (ss === null || g.phase !== "playing" || g.players.indexOf(ss) < 0) return "今は整列できません";
+      applySortHand(g, ss);
+      return null;
+    }
+    case "chiitoi": {
+      var hs = mustSeat(st, act.playerId);
+      if (hs === null || g.phase !== "playing" || g.players.indexOf(hs) < 0) return "今は切り替えできません";
+      applyChiitoiOrder(g, hs);
+      return null;
+    }
+    case "resetGaps": {
+      var gs = mustSeat(st, act.playerId);
+      if (gs === null || g.phase !== "playing" || g.players.indexOf(gs) < 0) return "今は切り替えできません";
+      applyResetGaps(g, gs);
+      return null;
+    }
+  }
+  return "不明な操作です";
+}
+function applyAndPublish(act){
+  var err = applyAction(act);
+  if (err) return err;
+  if (S){ driveCpu(S); publishState(); }
+  afterLocalChange();
+  return null;
+}
+
+/* ================= MQTT ================= */
+var BASE = "teremi-hiragajan/v1/main";
+var client = null, connected = false;
+function setNet(txt, cls){
+  var d = document.getElementById("net-dot"), t = document.getElementById("net-txt");
+  if (d) d.className = "dot " + cls;
+  if (t) t.textContent = txt;
+}
+function pub(topic, obj, retain){
+  if (!client || !connected) return;
+  try { client.publish(topic, obj === null ? "" : JSON.stringify(obj), { qos:1, retain: !!retain }); } catch(e){}
+}
+function connectMQTT(){
+  if (typeof mqtt === "undefined"){ setNet("接続ライブラリを読み込めませんでした", "wait"); return; }
+  var opts = { clientId: "hg2-" + me.id + "-" + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000 };
+  try { client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", opts); } catch(e){ fallbackMQTT(); return; }
+  var fell = false;
+  client.on("connect", function(){
+    connected = true; setNet("みんなとつながってるよ", "on");
+    client.subscribe(BASE + "/state", { qos:1 });
+    client.subscribe(BASE + "/player/+", { qos:1 });
+    client.subscribe(BASE + "/act", { qos:1 });
+    client.subscribe(BASE + "/err/" + me.id, { qos:1 });
+    publishPresence();
+    if (S && amDriver()) publishState();
+    renderAll();
+  });
+  client.on("error", function(){ if (!connected && !fell){ fell = true; fallbackMQTT(); } });
+  client.on("close", function(){ if (connected){ connected = false; setNet("再接続中…", "wait"); } });
+  client.on("message", onMessage);
+}
+function fallbackMQTT(){
+  try { if (client) client.end(true); } catch(e){}
+  if (typeof mqtt === "undefined") return;
+  var opts = { clientId: "hg2-" + me.id + "-" + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000 };
+  client = mqtt.connect("wss://test.mosquitto.org:8081/mqtt", opts);
+  client.on("connect", function(){
+    connected = true; setNet("みんなとつながってるよ（予備回線）", "on");
+    client.subscribe(BASE + "/state", { qos:1 });
+    client.subscribe(BASE + "/player/+", { qos:1 });
+    client.subscribe(BASE + "/act", { qos:1 });
+    client.subscribe(BASE + "/err/" + me.id, { qos:1 });
+    publishPresence();
+    renderAll();
+  });
+  client.on("close", function(){ if (connected){ connected = false; setNet("再接続中…", "wait"); } });
+  client.on("message", onMessage);
+}
+function publishPresence(){
+  var ms = mySeatIdx();
+  var nm = ms !== null && S ? S.seats[ms].name : me.name;
+  presence[me.id] = { name: nm || "", ts: Date.now(), joinTs: joinTs };
+  pub(BASE + "/player/" + me.id, presence[me.id], true);
+}
+function publishState(){
+  if (!S) return;
+  SStamp = Math.max(Date.now(), SStamp + 1);
+  pub(BASE + "/state", { state: S, stamp: SStamp, stampBy: me.id, ver: VER }, true);
+}
+function sendError(pid, msg){
+  if (pid === me.id){ showNotice(msg); return; }
+  pub(BASE + "/err/" + pid, { msg: msg }, false);
+}
+function sendAction(kind, payload){
+  var act = { kind: kind, playerId: me.id, name: me.name, ts: Date.now() };
+  if (payload) for (var k in payload) act[k] = payload[k];
+  if (!S){
+    if (kind === "joinSeat"){
+      var err = applyAndPublish(act);
+      if (err) showNotice(err);
+      return;
+    }
+    showNotice("まだテーブルが開いていません。少し待ってからもう一度試してください");
+    return;
+  }
+  if (amDriver()){
+    var err2 = applyAndPublish(act);
+    if (err2) showNotice(err2);
+    return;
+  }
+  act.to = driverId();
+  if (!act.to){ showNotice("テーブルの応答がありません。少し待ってからもう一度試してください"); return; }
+  pub(BASE + "/act", act, false);
+}
+var lastAutoResetStamp = 0;
+function onMessage(topic, payload){
+  var txt = payload.toString(); if (!txt) return;
+  var data; try { data = JSON.parse(txt); } catch(e){ return; }
+  if (topic === BASE + "/state"){
+    if (!data || typeof data.stamp !== "number") return;
+    if (data.stamp < SStamp) return;
+    if (data.stamp === SStamp && S) return;
+    if (!data.state || !Array.isArray(data.state.seats) || !data.state.game) return;
+    SStamp = data.stamp;
+    S = data.state;
+    stateReceived = true;
+    /* 誰も接続していない状態が続いたテーブルは、次に来た人が自動でリセットする */
+    if (isAbandoned(S) && lastAutoResetStamp !== data.stamp){
+      lastAutoResetStamp = data.stamp;
+      S = initialShared(me.id);
+      publishState();
+    }
+    afterAdopt();
+    return;
+  }
+  if (topic.indexOf(BASE + "/player/") === 0){
+    if (!data || typeof data.ts !== "number") return;
+    var pid = topic.slice((BASE + "/player/").length);
+    var old = presence[pid];
+    if (old && data.ts < old.ts) return;
+    presence[pid] = { name: String(data.name || ""), ts: data.ts, joinTs: typeof data.joinTs === "number" ? data.joinTs : data.ts };
+    return;
+  }
+  if (topic === BASE + "/act"){
+    if (!data || data.to !== me.id || !amDriver()) return;
+    var err = applyAction(data);
+    if (err) sendError(data.playerId, err);
+    else if (S){ driveCpu(S); publishState(); }
+    afterLocalChange();
+    return;
+  }
+  if (topic === BASE + "/err/" + me.id){
+    if (data && data.msg) showNotice(String(data.msg));
+    return;
+  }
+}
+function afterAdopt(){
+  var ms = mySeatIdx();
+  if (ms !== null && S) me.name = S.seats[ms].name;
+  renderAll();
+}
+function afterLocalChange(){
+  var ms = mySeatIdx();
+  if (ms !== null && S) me.name = S.seats[ms].name;
+  renderAll();
+}
+function showNotice(msg){
+  ui.notice = msg;
+  var el = document.getElementById("notice");
+  if (el){ el.textContent = msg; el.classList.toggle("hidden", !msg); }
+}
+setInterval(function(){ publishPresence(); }, 5000);
+</script>
+
+<script>
+"use strict";
+/* ================= ローカルUI状態 ================= */
+var ui = { nameInput: "", notice: "", selected: [], ponMode: false };
+var hintIdx = new Set();
+var SEAT_LABELS = ["席1","席2","席3","席4"];
+var $root = document.getElementById("root");
+function tileHtml(tile, size, extra){
+  return '<span class="tile ' + size + (extra ? " " + extra : "") + '">' + esc(tile) + "</span>";
+}
+function tileBtnHtml(tile, size, extra, attrs){
+  return '<button type="button" class="tile ' + size + (extra ? " " + extra : "") + '" ' + (attrs || "") + ' aria-label="牌 ' + esc(tile) + '">' + esc(tile) + "</button>";
+}
+function meldHtml(meld, size, vertical){
+  var chip = meld.kind === "kan" ? '<span class="chip kan">カン</span>' : '<span class="chip pon">ポン</span>';
+  var tiles = meld.tiles.map(function(t){ return tileHtml(t, size); }).join("");
+  return '<span class="meld' + (vertical ? " vert" : "") + '" aria-label="' + (meld.kind === "kan" ? "カン" : "ポン") + " " + esc(meld.tiles.join("")) + '">' + chip + tiles + "</span>";
+}
+function countSelected(selected, hand, index){
+  var tile = hand[index]; if (tile === undefined) return false;
+  var before = 0, sel = 0, i;
+  for (i = 0; i <= index; i++) if (hand[i] === tile) before++;
+  for (i = 0; i < selected.length; i++) if (selected[i] === tile) sel++;
+  return before <= sel;
+}
+function derivedFlags(){
+  var out = { canTsumo: false, canRon: false, canPon: false };
+  if (!S) return out;
+  var g = S.game, ms = mySeatIdx();
+  if (ms === null) return out;
+  var p = g.hands[ms]; if (!p) return out;
+  if (g.phase === "playing" && g.stage === "discard" && g.turn === ms) out.canTsumo = canFormWords(p.hand, p.melds);
+  if (g.phase === "playing" && g.stage === "claim" && g.claim && g.claim.from !== ms){
+    out.canRon = canRon(p.hand, p.melds, g.claim.tile);
+    out.canPon = g.claim.answers[ms] === null && g.claim.ponSeat === null && p.melds.length < 4 && findPonTiles(p.hand, g.claim.tile) !== null;
+  }
+  return out;
+}
+/* 手牌の変化で選択・ヒントをリセットするためのキー */
+var lastStateKey = "";
+function syncSelection(){
+  if (!S) return;
+  var g = S.game, ms = mySeatIdx();
+  var myHand = ms !== null ? g.hands[ms].hand : [];
+  var key = g.phase + ":" + g.round + ":" + g.turn + ":" + g.stage + ":" + (g.claim ? g.claim.tile : "") + ":" + (g.claim ? g.claim.from : "") + ":" + myHand.slice().sort().join("");
+  if (key !== lastStateKey){
+    lastStateKey = key;
+    ui.selected = []; ui.ponMode = false;
+    hintIdx = new Set();
+  }
+}
+
+/* ================= ロビー ================= */
+function seatCardHtml(seat, i){
+  var ms = mySeatIdx();
+  var label = SEAT_LABELS[i];
+  if (seat){
+    var isMine = ms === i;
+    var btns = "";
+    if (isMine) btns = '<div class="btn-row"><button type="button" class="btn" data-act="leave">席を離れる</button></div>';
+    else if (seat.cpu) btns = '<div class="btn-row"><button type="button" class="btn" data-act="removecpu" data-seat="' + i + '">CPUを外す</button></div>';
+    return '<div class="seat"><p class="lab" style="margin:0">' + label + '</p>'
+      + '<p class="nm" style="margin:0">' + esc(guardName(seat.name))
+      + (seat.cpu ? '<span class="tag-cpu">CPU</span>' : "") + (isMine ? '<span class="tag-you">あなた</span>' : "") + "</p>"
+      + '<p class="wn" style="margin:0">' + (S ? S.game.wins[i] || 0 : 0) + "勝</p>" + btns + "</div>";
+  }
+  return '<div class="seat"><p class="lab" style="margin:0">' + label + '</p>'
+    + '<p class="nm empty" style="margin:0">(空き)</p>'
+    + '<div class="btn-row"><button type="button" class="btn btn-acc" data-act="join" data-seat="' + i + '"' + (ms !== null ? " disabled" : "") + '>座る</button>'
+    + '<button type="button" class="btn" data-act="addcpu" data-seat="' + i + '">CPUを入れる</button></div></div>';
+}
+function renderLobby(){
+  var filled = S ? S.seats.filter(Boolean).length : 0;
+  var ms = mySeatIdx();
+  var html = '<section aria-label="ロビー">'
+    + '<p class="lead">ひらがな牌で言葉を作る麻雀風ゲーム。2〜4人で遊べるよ。名前を入れて席に座ってね。</p>'
+    + '<label class="flabel" for="in-name">名前</label>'
+    + '<input id="in-name" value="' + esc(ui.nameInput) + '" placeholder="例：てれみ" maxlength="12" autocomplete="off"' + (ms !== null ? " disabled" : "") + ">"
+    + '<div class="seats">' + (S ? S.seats.map(seatCardHtml).join("") : [0,1,2,3].map(function(i){ return seatCardHtml(null, i); }).join("")) + "</div>"
+    + '<button type="button" class="btn btn-acc btn-big" data-act="start"' + (ms === null || filled < 2 ? " disabled" : "") + ">対局スタート（" + filled + "人）</button>";
+  if (ms === null) html += '<p class="small-note">まず席に座ってね</p>';
+  else if (filled < 2) html += '<p class="small-note">あと1人以上必要。CPUを追加してもいいよ</p>';
+  if (!S) html += '<p class="small-note">テーブルの様子を確認しています…</p>';
+  html += "</section>";
+  return html;
+}
+
+/* ================= テーブル ================= */
+function panelHtml(seat, pos, opts){
+  opts = opts || {};
+  var g = S.game, p = g.hands[seat], s = S.seats[seat];
+  if (!p || !s) return "";
+  var side = pos === "left" || pos === "right";
+  var isTurn = g.phase === "playing" && g.turn === seat && g.stage === "discard";
+  var claim = g.claim;
+  var claimedIdx = claim && claim.from === seat && g.stage === "claim" ? p.discards.length - 1 : -1;
+  var pond = "";
+  if (p.discards.length){
+    pond = '<div class="pond ' + (side ? "c3" : "c6") + '" aria-label="' + esc(guardName(s.name)) + 'の捨て牌">'
+      + p.discards.map(function(t, ti){ return tileHtml(t, "xs", ti === claimedIdx ? "dimmed" : ""); }).join("") + "</div>";
+  }
+  var melds = "";
+  if (p.melds.length && !opts.hideMelds){
+    melds = '<div class="melds" aria-label="' + esc(guardName(s.name)) + 'の鳴いた組">'
+      + p.melds.map(function(m){ return meldHtml(m, "xs", side); }).join("") + "</div>";
+  }
+  var backs = "";
+  if (!opts.hideHand && seat !== mySeatIdx()){
+    backs = '<div class="backs" aria-label="' + esc(guardName(s.name)) + 'の手牌">'
+      + p.hand.map(function(){ return '<span class="back"></span>'; }).join("") + "</div>";
+  }
+  var inner = '<p class="pname" style="margin:0">' + esc(guardName(s.name))
+    + (s.cpu ? '<span class="tag-cpu">CPU</span>' : "")
+    + (seat === mySeatIdx() ? '<span class="tag-you">あなた</span>' : "")
+    + (isTurn ? '<span class="tag-you">番</span>' : "") + "</p>"
+    + '<p class="pmeta" style="margin:0">手牌' + p.hand.length + "枚　" + (g.wins[seat] || 0) + "勝</p>" + backs;
+  if (side){
+    inner += '<div class="side-stack">' + (pos === "left" ? melds : "") + pond + (pos === "right" ? melds : "") + "</div>";
+  } else if (pond || melds){
+    inner += '<div class="pondmeld">' + (pos === "top" ? melds : "") + '<div class="grow">' + pond + "</div>" + (pos === "bottom" ? melds : "") + "</div>";
+  }
+  return '<div class="panel' + (isTurn ? " turnp" : "") + (side ? " sidep" : " widep") + (side ? "" : " center-name") + '">' + inner + "</div>";
+}
+function renderTable(){
+  var g = S.game, ms = mySeatIdx();
+  var players = g.players, n = players.length;
+  var baseSeat = ms !== null && players.indexOf(ms) >= 0 ? ms : (players[0] !== undefined ? players[0] : 0);
+  var baseIdx = Math.max(0, players.indexOf(baseSeat));
+  var posBySeat = {};
+  players.forEach(function(seat, i){
+    var off = (i - baseIdx + n) % n, pos;
+    if (n === 2) pos = off === 0 ? "bottom" : "top";
+    else if (n === 3) pos = ["bottom","right","top"][off];
+    else pos = ["bottom","right","top","left"][off];
+    posBySeat[seat] = pos;
+  });
+  function seatAt(pos){ for (var i=0;i<players.length;i++) if (posBySeat[players[i]] === pos) return players[i]; return undefined; }
+  var topSeat = seatAt("top"), rightSeat = seatAt("right"), leftSeat = seatAt("left"), bottomSeat = seatAt("bottom");
+  var myTurn = g.phase === "playing" && g.stage === "discard" && g.turn === ms;
+  var claim = g.claim;
+  var iMustAnswer = g.phase === "playing" && g.stage === "claim" && claim && ms !== null && claim.from !== ms && players.indexOf(ms) >= 0 && claim.answers[ms] === null;
+  var winner = g.winner;
+  var winnerName = winner ? guardName((S.seats[winner.seat] || {}).name || "") : null;
+
+  var html = '<section aria-label="対局テーブル"><div class="tablebox">';
+  if (topSeat !== undefined) html += panelHtml(topSeat, "top");
+  html += '<div class="midrow">';
+  if (leftSeat !== undefined) html += panelHtml(leftSeat, "left");
+  html += '<div class="centerbox"><p class="big" style="margin:0">第' + g.round + '局</p><p class="sub" style="margin:0">残り' + g.wall.length + "枚</p>";
+  if (g.phase === "playing"){
+    var msg;
+    if (myTurn) msg = "あなたの番！";
+    else if (g.stage === "claim" && claim) msg = "「" + claim.tile + "」への反応待ち";
+    else msg = guardName((S.seats[g.turn] || {}).name || "") + " の番";
+    html += '<p class="turnmsg" style="margin:0">' + esc(msg) + "</p>";
+    if (g.stage === "claim" && claim && claim.ponSeat !== null)
+      html += '<p class="sub" style="margin:0">' + esc(guardName((S.seats[claim.ponSeat] || {}).name || "")) + " がポン宣言中</p>";
+  }
+  if (g.phase === "finished") html += '<p class="turnmsg" style="margin:0">' + (winner ? esc(winnerName) + " のあがり" : "流局") + "</p>";
+  html += "</div>";
+  if (rightSeat !== undefined) html += panelHtml(rightSeat, "right");
+  html += "</div>";
+  if (bottomSeat !== undefined && bottomSeat !== ms) html += '<div style="margin-top:.5rem">' + panelHtml(bottomSeat, "bottom") + "</div>";
+  if (ms !== null && bottomSeat === ms) html += '<div style="margin-top:.5rem">' + panelHtml(ms, "bottom", { hideHand: true, hideMelds: true }) + "</div>";
+  html += "</div>";
+
+  /* 結果・反応バナー */
+  if (g.phase === "finished" || iMustAnswer){
+    html += '<div class="banner">';
+    if (g.phase === "finished"){
+      if (winner) html += '<p class="win">' + esc(winnerName) + " の" + (winner.type === "tsumo" ? "ツモ" : "ロン") + "あがり！</p>";
+      else html += '<p class="plain">流局</p>';
+      if (winner){
+        var wh = g.hands[winner.seat].hand, groups = [], gi;
+        for (gi = 0; gi < wh.length; gi += 3) groups.push(wh.slice(gi, gi + 3));
+        html += '<div class="winhand">'
+          + groups.map(function(gr, gix){ return '<span class="wgroup' + (gix > 0 ? " wgap" : "") + '">' + gr.map(function(t){ return tileHtml(t, "sm"); }).join("") + "</span>"; }).join("")
+          + g.hands[winner.seat].melds.map(function(m){ return '<span class="wgap">' + meldHtml(m, "sm", false) + "</span>"; }).join("")
+          + "</div>";
+      }
+      html += '<div class="btn-row" style="justify-content:center;margin-top:.75rem"><button type="button" class="btn btn-acc" data-act="start" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ms === null ? " disabled" : "") + ">もう一局</button></div>";
+    }
+    if (g.phase === "playing" && iMustAnswer && claim) html += claimHtml(claim);
+    html += "</div>";
+  }
+  html += '<div id="hand-zone"></div>';
+  if (ms === null && g.phase === "playing") html += '<p class="small-note" style="text-align:center">観戦中…（ロビーで席に座ると参加できるよ）</p>';
+  html += "</section>";
+  return { html: html, myTurn: myTurn, iMustAnswer: iMustAnswer };
+}
+function claimHtml(claim){
+  var flags = derivedFlags();
+  var fromName = guardName((S.seats[claim.from] || {}).name || "");
+  var ponTaken = claim.ponSeat !== null;
+  var html = '<p class="claimmsg">' + esc(fromName) + " が " + tileHtml(claim.tile, "sm") + " を捨てた！</p>";
+  if (!ui.ponMode){
+    html += '<div class="btn-row" style="justify-content:center;margin-top:.5rem">';
+    if (flags.canRon) html += '<button type="button" class="btn btn-acc" data-act="claim-ron" style="font-size:1.25rem;font-weight:900;padding:.5rem 1.25rem">ロン！</button>';
+    if (flags.canPon) html += '<button type="button" class="btn btn-amber" data-act="claim-pon-mode" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem">ポン</button>';
+    if (ponTaken) html += '<span class="btn" style="cursor:default">ポン済みの人がいる</span>';
+    html += '<button type="button" class="btn" data-act="claim-pass" style="font-size:1.125rem;padding:.5rem 1rem">パス</button></div>';
+  } else {
+    html += '<p class="small-note" style="text-align:center">手牌から2枚選んで「' + esc(claim.tile) + '」と合わせて言葉にしてね</p>'
+      + '<div class="btn-row" style="justify-content:center;margin-top:.5rem">'
+      + '<button type="button" class="btn btn-amber" data-act="claim-pon-confirm" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ui.selected.length !== 2 ? " disabled" : "") + ">この2枚でポン（" + ui.selected.length + "/2）</button>"
+      + '<button type="button" class="btn" data-act="claim-pon-cancel" style="font-size:1.125rem;padding:.5rem 1rem">やめる</button></div>';
+  }
+  return html;
+}
+
+/* ================= 自分の手牌（ドラッグ並び替え＋FLIP） ================= */
+var instState = { key: "", insts: [] };
+var idCounter = 1;
+var preview = null, dragIndex = null;
+var orderRef = null, layoutRects = [], tileRects = {};
+var dragRef = null, suppressClick = false, dropTimer = null;
+function serverHand(){ var ms = mySeatIdx(); return ms !== null && S ? S.game.hands[ms].hand : []; }
+function updateInsts(){
+  var hand = serverHand(), key = hand.join(",");
+  if (instState.key === key) return;
+  var used = {}, insts = hand.map(function(tile){
+    var found = null;
+    for (var i=0;i<instState.insts.length;i++){ var inst = instState.insts[i]; if (inst.tile === tile && !used[inst.id]){ found = inst; break; } }
+    if (found){ used[found.id] = true; return found; }
+    return { id: idCounter++, tile: tile };
+  });
+  instState = { key: key, insts: insts };
+}
+function displayInsts(displayHand){
+  var used = {};
+  return displayHand.map(function(tile){
+    var found = null;
+    for (var i=0;i<instState.insts.length;i++){ var inst = instState.insts[i]; if (inst.tile === tile && !used[inst.id]){ found = inst; break; } }
+    if (found){ used[found.id] = true; return found; }
+    return { id: -1, tile: tile };
+  });
+}
+function captureRects(){
+  var map = {};
+  var cells = $root.querySelectorAll(".handcell[data-inst]");
+  Array.prototype.forEach.call(cells, function(el){ map[el.getAttribute("data-inst")] = el.getBoundingClientRect().left; });
+  return map;
+}
+function renderHand(){
+  var zone = document.getElementById("hand-zone");
+  if (!zone || !S) return;
+  var g = S.game, ms = mySeatIdx();
+  if (ms === null){ zone.innerHTML = ""; return; }
+  var p = g.hands[ms]; if (!p){ zone.innerHTML = ""; return; }
+  var prevRects = captureRects();
+  updateInsts();
+  var displayHand = preview || p.hand;
+  var insts = displayInsts(displayHand);
+  var gapEvery = p.chiitoiGaps ? 2 : 3;
+  var flags = derivedFlags();
+  var myTurn = g.phase === "playing" && g.stage === "discard" && g.turn === ms;
+  var claim = g.claim;
+  var iMustAnswer = g.phase === "playing" && g.stage === "claim" && claim && claim.from !== ms && g.players.indexOf(ms) >= 0 && claim.answers[ms] === null;
+  var clickable = myTurn || (iMustAnswer && ui.ponMode);
+  var html = '<div style="margin-top:.75rem"><div class="handhead"><p class="t" style="margin:0">あなたの手牌<span class="sub">'
+    + (p.melds.length ? "公開" + p.melds.length + "組　" : "") + "あと" + Math.max(0, 5 - p.melds.length) + "組</span></p>"
+    + '<span style="display:flex;gap:.5rem;align-items:center">'
+    + (flags.canTsumo ? '<span class="badge-tsumo">あがれる形！</span>' : "")
+    + (g.phase === "playing" ? '<button type="button" class="btn" data-act="hint" id="btn-hint">ヒント</button>' : "")
+    + "</span></div>"
+    + '<div class="handrow" role="group" aria-label="あなたの手牌">'
+    + insts.map(function(inst, i){
+        var sel = countSelected(ui.selected, displayHand, i);
+        var cls = "hand" + (sel ? " sel" : "") + (hintIdx.has(i) ? " glow" : "");
+        var cell = '<div class="handcell' + (i > 0 && i % gapEvery === 0 ? " gap" : "") + (dragIndex === i ? " dragging" : "") + '" data-inst="' + inst.id + '" data-idx="' + i + '">';
+        if (clickable) cell += tileBtnHtml(inst.tile, cls, "", 'data-tile-idx="' + i + '" aria-pressed="' + sel + '"');
+        else cell += tileHtml(inst.tile, cls);
+        return cell + "</div>";
+      }).join("")
+    + (p.melds.length ? '<span class="handmelds">' + p.melds.map(function(m){ return meldHtml(m, "md", false); }).join("") + "</span>" : "")
+    + "</div>";
+  if (g.phase === "playing")
+    html += '<p class="small-note">' + (p.chiitoiGaps
+      ? "今は2枚ずつのグループ間隔で表示してるよ（七対子の並び）。牌の順序は変わってないよ"
+      : "牌は3枚ずつのグループで表示してるよ。つかんで左右に動かすと並び替えできるよ") + "</p>";
+  if (myTurn){
+    html += '<div class="btn-row" style="margin-top:.75rem">'
+      + '<button type="button" class="btn btn-acc" data-act="discard" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ui.selected.length !== 1 ? " disabled" : "") + ">"
+      + (ui.selected.length === 1 ? "「" + esc(ui.selected[0]) + "」を捨てる" : "捨てる牌を1枚選んでね") + "</button>"
+      + '<button type="button" class="btn btn-amber" data-act="kan" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ui.selected.length < 4 ? " disabled" : "") + ">カンする（" + ui.selected.length + "枚）</button>"
+      + (flags.canTsumo ? '<button type="button" class="btn btn-gold" data-act="tsumo" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem">ツモあがり！</button>' : "")
+      + "</div>"
+      + '<p class="small-note">あがりの形は 2文字×1組＋3文字×4組（公開した組も数える）。4枚以上選ぶとカンもできるよ（言葉になる組み合わせだけ）</p>';
+  }
+  html += "</div>";
+  zone.innerHTML = html;
+  /* FLIP: 並びが変わった牌をすべらせて移動させる */
+  var cells = zone.querySelectorAll(".handcell[data-inst]");
+  layoutRects = Array.prototype.map.call(cells, function(el){ var r = el.getBoundingClientRect(); return { left: r.left, width: r.width }; });
+  var newRects = {};
+  Array.prototype.forEach.call(cells, function(el){ newRects[el.getAttribute("data-inst")] = el.getBoundingClientRect().left; });
+  var prevKeys = Object.keys(prevRects), sameTiles = prevKeys.length === Object.keys(newRects).length && prevKeys.every(function(k){ return k in newRects; });
+  if (sameTiles && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    Array.prototype.forEach.call(cells, function(el){
+      var id = el.getAttribute("data-inst");
+      var dx = (prevRects[id] || 0) - (newRects[id] || 0);
+      if (Math.abs(dx) > 1) el.animate([{ transform: "translateX(" + dx + "px)" }, { transform: "translateX(0px)" }], { duration: 200, easing: "ease-in-out" });
+    });
+  }
+  tileRects = newRects;
+}
+
+/* ================= 全体描画 ================= */
+function renderAll(){
+  if (!S){
+    document.getElementById("round-info").textContent = "ロビー";
+    var wasFocus = document.activeElement && document.activeElement.id === "in-name";
+    $root.innerHTML = renderLobby();
+    if (wasFocus){ var el = document.getElementById("in-name"); if (el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+    document.getElementById("back-lobby-wrap").classList.add("hidden");
+    return;
+  }
+  syncSelection();
+  var g = S.game;
+  document.getElementById("round-info").textContent =
+    g.phase === "playing" ? "第" + g.round + "局　残り" + g.wall.length + "枚" :
+    g.phase === "finished" ? "第" + g.round + "局おわり" : "ロビー";
+  var wasFocus2 = document.activeElement && document.activeElement.id === "in-name";
+  if (g.phase === "lobby"){
+    $root.innerHTML = renderLobby();
+    if (wasFocus2){ var el2 = document.getElementById("in-name"); if (el2){ el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
+  } else {
+    $root.innerHTML = renderTable().html;
+    renderHand();
+    var ms = mySeatIdx();
+    var extra = "";
+    if (g.phase === "playing" && ms !== null){
+      var p = g.hands[ms];
+      extra += '<div class="sortrow">'
+        + '<button type="button" class="btn" data-act="sort">50音順に整列</button>'
+        + '<button type="button" class="btn" data-act="chiitoi">' + (p.chiitoiGaps ? "元に戻す" : "七対子の並びにする") + "</button>"
+        + "</div>";
+    }
+    if (g.log.length)
+      extra += '<section class="logbox" aria-label="対局ログ"><ul>' + g.log.slice(0, 8).map(function(line){ return "<li>" + esc(line) + "</li>"; }).join("") + "</ul></section>";
+    $root.insertAdjacentHTML("beforeend", extra);
+  }
+  var msx = mySeatIdx();
+  document.getElementById("back-lobby-wrap").classList.toggle("hidden", !(g.phase !== "lobby" && msx !== null));
+}
+
+/* ================= 操作 ================= */
+function toggleTile(tile){
+  var i = ui.selected.indexOf(tile);
+  if (i >= 0) ui.selected = ui.selected.filter(function(_, j){ return j !== i; });
+  else ui.selected = ui.selected.concat([tile]);
+  renderAll();
+}
+$root.addEventListener("input", function(e){
+  if (e.target && e.target.id === "in-name") ui.nameInput = e.target.value;
+});
+$root.addEventListener("click", function(e){
+  var wasSuppressed = suppressClick;
+  suppressClick = false;
+  var tileBtn = e.target.closest ? e.target.closest("[data-tile-idx]") : null;
+  if (tileBtn){
+    if (wasSuppressed) return;
+    var hand = preview || serverHand();
+    var idx = parseInt(tileBtn.getAttribute("data-tile-idx"), 10);
+    if (hand[idx] !== undefined) toggleTile(hand[idx]);
+    return;
+  }
+  var btn = e.target.closest ? e.target.closest("[data-act]") : null;
+  if (!btn || btn.disabled) return;
+  var act = btn.getAttribute("data-act");
+  if (act === "join"){
+    var name = ui.nameInput.trim();
+    if (!name){ showNotice("名前を入れてね"); var inp = document.getElementById("in-name"); if (inp) inp.focus(); return; }
+    showNotice(""); me.name = guardName(name);
+    sendAction("joinSeat", { seat: parseInt(btn.getAttribute("data-seat"), 10), name: me.name });
+  }
+  else if (act === "leave") sendAction("leaveSeat", {});
+  else if (act === "addcpu") sendAction("addCpu", { seat: parseInt(btn.getAttribute("data-seat"), 10) });
+  else if (act === "removecpu") sendAction("removeCpu", { seat: parseInt(btn.getAttribute("data-seat"), 10) });
+  else if (act === "start") sendAction("start", {});
+  else if (act === "discard"){ if (ui.selected.length === 1) sendAction("discard", { tile: ui.selected[0] }); }
+  else if (act === "kan") sendAction("kan", { tiles: ui.selected.slice() });
+  else if (act === "tsumo") sendAction("tsumo", {});
+  else if (act === "claim-ron") sendAction("claim", { claimKind: "ron" });
+  else if (act === "claim-pass") sendAction("claim", { claimKind: "pass" });
+  else if (act === "claim-pon-mode"){ ui.ponMode = true; ui.selected = []; renderAll(); }
+  else if (act === "claim-pon-cancel"){ ui.ponMode = false; ui.selected = []; renderAll(); }
+  else if (act === "claim-pon-confirm"){ sendAction("claim", { claimKind: "pon", ponTiles: ui.selected.slice() }); ui.ponMode = false; ui.selected = []; }
+  else if (act === "sort") sendAction("sort", {});
+  else if (act === "chiitoi"){
+    var ms = mySeatIdx();
+    if (ms !== null && S && S.game.hands[ms].chiitoiGaps) sendAction("resetGaps", {});
+    else sendAction("chiitoi", {});
+  }
+  else if (act === "hint"){
+    var groups = findHintGroups(serverHand());
+    hintIdx = new Set(groups.length ? groups[0] : []);
+    renderHand();
+  }
+});
+document.getElementById("btn-back-lobby").addEventListener("click", function(){ sendAction("resetTable", {}); });
+
+/* ドラッグ並び替え */
+$root.addEventListener("pointerdown", function(e){
+  var cell = e.target.closest ? e.target.closest(".handcell") : null;
+  if (!cell || !S || S.game.phase !== "playing" || mySeatIdx() === null) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (dropTimer){ clearTimeout(dropTimer); dropTimer = null; }
+  dragRef = { index: parseInt(cell.getAttribute("data-idx"), 10), startX: e.clientX, moved: false, pointerId: e.pointerId, el: cell };
+});
+document.addEventListener("pointermove", function(e){
+  var d = dragRef;
+  if (!d || e.pointerId !== d.pointerId) return;
+  if (!d.moved){
+    if (Math.abs(e.clientX - d.startX) < 6) return;
+    d.moved = true;
+    try { if (d.el) d.el.setPointerCapture(e.pointerId); } catch(err){}
+    orderRef = (preview || serverHand()).slice();
+    dragIndex = d.index;
+  }
+  var order = orderRef; if (!order) return;
+  var target = order.length - 1;
+  for (var j = 0; j < order.length; j++){
+    var cached = layoutRects[j];
+    if (!cached || !cached.width) continue;
+    if (e.clientX < cached.left + cached.width / 2){ target = j; break; }
+  }
+  if (target !== d.index){
+    var next = order.slice();
+    var movedTile = next.splice(d.index, 1)[0];
+    if (movedTile === undefined) return;
+    next.splice(target, 0, movedTile);
+    orderRef = next; preview = next;
+    d.index = target; dragIndex = target;
+    renderHand();
+  }
+});
+function endDrag(e){
+  var d = dragRef;
+  if (!d || e.pointerId !== d.pointerId) return;
+  dragRef = null; dragIndex = null;
+  if (!d.moved) return;
+  suppressClick = true;
+  var order = orderRef;
+  if (order && order.join(",") !== serverHand().join(",")){
+    sendAction("reorder", { order: order.slice() });
+    dropTimer = setTimeout(function(){ preview = null; orderRef = null; renderHand(); }, 2500);
+  } else { preview = null; orderRef = null; renderHand(); }
+}
+document.addEventListener("pointerup", endDrag);
+document.addEventListener("pointercancel", endDrag);
+/* 手牌が変わったらプレビューとヒントを破棄する */
+var lastHandKey = "";
+setInterval(function(){
+  var key = serverHand().join(",");
+  if (key !== lastHandKey){
+    lastHandKey = key;
+    if (!dragRef){ preview = null; orderRef = null; }
+    hintIdx = new Set();
+    if (S && S.game.phase !== "lobby") renderHand();
+  }
+}, 400);
+
+renderAll();
+publishPresence();
+connectMQTT();
+</script>
+</body>
+</html>
