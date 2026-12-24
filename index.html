@@ -173,10 +173,10 @@
     <summary>ルール</summary>
     <div class="body">
       <p>ひらがな牌120枚（あ〜ん45音×2、濁点・半濁点25音×1、ゃゅょっー×1）で遊ぶ麻雀風の言葉ゲーム。13枚配られて、自分の番に1枚引いて1枚捨てる。</p>
-      <p>あがりの形は「2文字の言葉×1組＋3文字の言葉×4組」。引いた牌であがればツモ、他の人の捨て牌であがればロン。ポン・カン・ロン・ツモは、日本語として成立していないとできないよ（ゲーム内の言葉リストで判定してる）。言葉になっていない組み合わせではボタン自体が出ない。</p>
+      <p>あがりの形は「2文字の言葉×1組＋3文字の言葉×4組」が目安。引いた牌であがればツモ、他の人の捨て牌であがればロン。ポン・カン・ロン・ツモはいつでもできるよ。言葉として成立しているかどうかはゲームでは判定しないので、みんなの目で確認してね。</p>
       <p>ポン：他の人の捨て牌＋自分の手牌2枚で言葉を作って公開する。そのまま自分の番になって1枚捨てる。</p>
       <p>テーブルの見方：捨て牌（河）はその人の前に格子で並び、全員分とも自分から見た普通の向き（回転なし）で表示されるよ。鳴いた組（ポン・カン）は河とは別の場所に置かれ、ポン／カンのラベルが付くよ。捨て牌と鳴いた組が混ざることはないよ。</p>
-      <p>カン：4文字以上の言葉を公開すると成立。（文字数−3）枚ぶん追加で牌を引ける。</p>
+      <p>カン：手牌から4枚以上を選んで公開すると成立。どんな組み合わせでもできるよ。（文字数−3）枚ぶん追加で牌を引ける。</p>
       <p>七対子（チートイツ）：2文字の言葉×7組でもあがれる（ポン・カンしていないとき）。</p>
       <p>手牌の並び替え：自分の牌はつかんで左右に動かすと好きな順番に並び替えられる。牌は一瞬で切り替わらず、すべるように移動するよ。手牌は麻雀みたいに3枚ずつのグループ＋最後の組で表示される。「七対子の並びにする」ボタンを押すと、間隔が2枚ずつのグループ＋最後の1枚（2・2・2・2・2・2・1）の区切りになるよ（この間隔の変更自体で牌の順序は変わらない）。並び替えた順番は次のツモでもそのまま保たれるよ。ログの上の「50音順に整列」ボタンで自動整列に戻せる。「七対子の並びにする」ボタンは、牌の順序はそのままに間隔だけを2枚ずつの区切りに切り替えるボタンだよ。押すとボタンが「元に戻す」に変わって、もう一度押すと通常の3枚ずつの間隔に戻るよ。「ヒント」ボタン（手牌の横）を押すと、手牌の中で単語になる3文字の組が1組だけ青く光るよ。</p>
       <p>牌が全部なくなったら流局。次の局は席順にスタートが回るよ。</p>
@@ -347,7 +347,6 @@ function applyDiscard(g, seat, tile, names){
 function applyKan(g, seat, tiles, names){
   var p = g.hands[seat];
   if (!p || tiles.length < 4) return null;
-  if (!isWord(tiles)) return null;
   var handCopy = p.hand.slice();
   for (var i=0;i<tiles.length;i++){ if (!removeOne(handCopy, tiles[i])) return null; }
   var bonus = [];
@@ -490,9 +489,7 @@ function mustSeat(st, pid){
 function applyAction(act){
   var kind = act.kind;
   if (kind === "resetTable"){
-    if (!S || mustSeat(S, act.playerId) === null) return "席に座っている人だけがリセットできます";
-    var host = act.playerId;
-    S = initialShared(host);
+    S = initialShared(act.playerId);
     return null;
   }
   if (!S){
@@ -537,7 +534,6 @@ function applyAction(act){
     }
     case "start": {
       if (g.phase === "playing") return "対局中です";
-      if (mustSeat(st, act.playerId) === null) return "まず席に座ってください";
       var players = [];
       st.seats.forEach(function(s, i){ if (s) players.push(i); });
       if (players.length < 2) return "2人以上で始めてください（CPUも追加できます）";
@@ -559,14 +555,12 @@ function applyAction(act){
       if (g.claim.from === cs) return "自分の捨て牌には反応できません";
       if (g.claim.answers[cs] !== null) return "もう答えています";
       var cp = g.hands[cs]; if (!cp) return "手牌がありません";
-      if (act.claimKind === "ron" && !canRon(cp.hand, cp.melds, g.claim.tile)) return "その牌ではあがれません";
       if (act.claimKind === "pon"){
         var tiles = act.ponTiles || [];
         if (tiles.length !== 2) return "ポンには手牌から2枚選んでください";
         if (g.claim.ponSeat !== null) return "先にポンした人がいます";
         var copy = cp.hand.slice();
         for (var i=0;i<tiles.length;i++){ var ix = copy.indexOf(tiles[i]); if (ix < 0) return "選んだ牌が手牌にありません"; copy.splice(ix,1); }
-        if (!isWord(tiles.concat([g.claim.tile]))) return "その3枚では言葉にならないのでポンできません";
         g.claim.ponTiles = tiles; g.claim.ponSeat = cs;
       }
       g.claim.answers[cs] = act.claimKind;
@@ -577,7 +571,6 @@ function applyAction(act){
       if (ks === null || g.phase !== "playing" || g.stage !== "discard" || g.turn !== ks) return "今はカンできません";
       var kp = g.hands[ks], kcopy = (kp ? kp.hand : []).slice(), kTiles = act.tiles || [];
       for (var ki=0;ki<kTiles.length;ki++){ var kx = kcopy.indexOf(kTiles[ki]); if (kx < 0) return "選んだ牌が手牌にありません"; kcopy.splice(kx,1); }
-      if (!isWord(kTiles)) return "言葉として成立していないのでカンできません";
       if (!applyKan(g, ks, kTiles, names)) return "カンできませんでした";
       return null;
     }
@@ -585,7 +578,7 @@ function applyAction(act){
       var ts = mustSeat(st, act.playerId);
       if (ts === null || g.phase !== "playing" || g.stage !== "discard" || g.turn !== ts) return "今はツモできません";
       var tp2 = g.hands[ts];
-      if (!tp2 || !canFormWords(tp2.hand, tp2.melds)) return "言葉がそろっていないのでまだあがれません";
+      if (!tp2) return "手牌がありません";
       applyTsumo(g, ts, names);
       return null;
     }
@@ -691,7 +684,7 @@ function sendAction(kind, payload){
   var act = { kind: kind, playerId: me.id, name: me.name, ts: Date.now() };
   if (payload) for (var k in payload) act[k] = payload[k];
   if (!S){
-    if (kind === "joinSeat"){
+    if (kind === "joinSeat" || kind === "resetTable"){
       var err = applyAndPublish(act);
       if (err) showNotice(err);
       return;
@@ -799,10 +792,10 @@ function derivedFlags(){
   var g = S.game, ms = mySeatIdx();
   if (ms === null) return out;
   var p = g.hands[ms]; if (!p) return out;
-  if (g.phase === "playing" && g.stage === "discard" && g.turn === ms) out.canTsumo = canFormWords(p.hand, p.melds);
+  if (g.phase === "playing" && g.stage === "discard" && g.turn === ms) out.canTsumo = true;
   if (g.phase === "playing" && g.stage === "claim" && g.claim && g.claim.from !== ms){
-    out.canRon = canRon(p.hand, p.melds, g.claim.tile);
-    out.canPon = g.claim.answers[ms] === null && g.claim.ponSeat === null && p.melds.length < 4 && findPonTiles(p.hand, g.claim.tile) !== null;
+    out.canRon = g.claim.answers[ms] === null;
+    out.canPon = g.claim.answers[ms] === null && g.claim.ponSeat === null && p.melds.length < 4 && p.hand.length >= 2;
   }
   return out;
 }
@@ -847,9 +840,8 @@ function renderLobby(){
     + '<label class="flabel" for="in-name">名前</label>'
     + '<input id="in-name" value="' + esc(ui.nameInput) + '" placeholder="例：てれみ" maxlength="12" autocomplete="off"' + (ms !== null ? " disabled" : "") + ">"
     + '<div class="seats">' + (S ? S.seats.map(seatCardHtml).join("") : [0,1,2,3].map(function(i){ return seatCardHtml(null, i); }).join("")) + "</div>"
-    + '<button type="button" class="btn btn-acc btn-big" data-act="start"' + (ms === null || filled < 2 ? " disabled" : "") + ">対局スタート（" + filled + "人）</button>";
-  if (ms === null) html += '<p class="small-note">まず席に座ってね</p>';
-  else if (filled < 2) html += '<p class="small-note">あと1人以上必要。CPUを追加してもいいよ</p>';
+    + '<button type="button" class="btn btn-acc btn-big" data-act="start"' + (filled < 2 ? " disabled" : "") + ">対局スタート（" + filled + "人）</button>";
+  if (filled < 2) html += '<p class="small-note">あと1人以上必要。CPUを追加してもいいよ</p>';
   if (!S) html += '<p class="small-note">テーブルの様子を確認しています…</p>';
   html += "</section>";
   return html;
@@ -948,7 +940,7 @@ function renderTable(){
           + g.hands[winner.seat].melds.map(function(m){ return '<span class="wgap">' + meldHtml(m, "sm", false) + "</span>"; }).join("")
           + "</div>";
       }
-      html += '<div class="btn-row" style="justify-content:center;margin-top:.75rem"><button type="button" class="btn btn-acc" data-act="start" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ms === null ? " disabled" : "") + ">もう一局</button></div>";
+      html += '<div class="btn-row" style="justify-content:center;margin-top:.75rem"><button type="button" class="btn btn-acc" data-act="start" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem">もう一局</button></div>';
     }
     if (g.phase === "playing" && iMustAnswer && claim) html += claimHtml(claim);
     html += "</div>";
@@ -970,7 +962,7 @@ function claimHtml(claim){
     if (ponTaken) html += '<span class="btn" style="cursor:default">ポン済みの人がいる</span>';
     html += '<button type="button" class="btn" data-act="claim-pass" style="font-size:1.125rem;padding:.5rem 1rem">パス</button></div>';
   } else {
-    html += '<p class="small-note" style="text-align:center">手牌から2枚選んで「' + esc(claim.tile) + '」と合わせて言葉にしてね</p>'
+    html += '<p class="small-note" style="text-align:center">手牌から好きな2枚選んで「' + esc(claim.tile) + '」と合わせてポンしてね</p>'
       + '<div class="btn-row" style="justify-content:center;margin-top:.5rem">'
       + '<button type="button" class="btn btn-amber" data-act="claim-pon-confirm" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ui.selected.length !== 2 ? " disabled" : "") + ">この2枚でポン（" + ui.selected.length + "/2）</button>"
       + '<button type="button" class="btn" data-act="claim-pon-cancel" style="font-size:1.125rem;padding:.5rem 1rem">やめる</button></div>';
@@ -1030,7 +1022,7 @@ function renderHand(){
   var html = '<div style="margin-top:.75rem"><div class="handhead"><p class="t" style="margin:0">あなたの手牌<span class="sub">'
     + (p.melds.length ? "公開" + p.melds.length + "組　" : "") + "あと" + Math.max(0, 5 - p.melds.length) + "組</span></p>"
     + '<span style="display:flex;gap:.5rem;align-items:center">'
-    + (flags.canTsumo ? '<span class="badge-tsumo">あがれる形！</span>' : "")
+    + (flags.canTsumo ? '<span class="badge-tsumo">ツモできるよ</span>' : "")
     + (g.phase === "playing" ? '<button type="button" class="btn" data-act="hint" id="btn-hint">ヒント</button>' : "")
     + "</span></div>"
     + '<div class="handrow" role="group" aria-label="あなたの手牌">'
@@ -1055,7 +1047,7 @@ function renderHand(){
       + '<button type="button" class="btn btn-amber" data-act="kan" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem"' + (ui.selected.length < 4 ? " disabled" : "") + ">カンする（" + ui.selected.length + "枚）</button>"
       + (flags.canTsumo ? '<button type="button" class="btn btn-gold" data-act="tsumo" style="font-size:1.125rem;font-weight:900;padding:.5rem 1rem">ツモあがり！</button>' : "")
       + "</div>"
-      + '<p class="small-note">あがりの形は 2文字×1組＋3文字×4組（公開した組も数える）。4枚以上選ぶとカンもできるよ（言葉になる組み合わせだけ）</p>';
+      + '<p class="small-note">あがりの形は 2文字×1組＋3文字×4組（公開した組も数える）が目安。自分の番ならいつでもツモあがりできるよ。4枚以上選ぶと、どんな組み合わせでもカンできるよ</p>';
   }
   html += "</div>";
   zone.innerHTML = html;
@@ -1110,8 +1102,7 @@ function renderAll(){
       extra += '<section class="logbox" aria-label="対局ログ"><ul>' + g.log.slice(0, 8).map(function(line){ return "<li>" + esc(line) + "</li>"; }).join("") + "</ul></section>";
     $root.insertAdjacentHTML("beforeend", extra);
   }
-  var msx = mySeatIdx();
-  document.getElementById("back-lobby-wrap").classList.toggle("hidden", !(g.phase !== "lobby" && msx !== null));
+  document.getElementById("back-lobby-wrap").classList.toggle("hidden", g.phase === "lobby");
 }
 
 /* ================= 操作 ================= */
