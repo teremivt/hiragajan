@@ -425,9 +425,21 @@ function driveCpu(S){
 /* ================= 自分 ================= */
 function rid(){ return Math.random().toString(36).slice(2,10); }
 function getPlayerId(){
+  /* 識別子は端末に保持する。保存先が1つ使えなくても別の保存先で拾えるように
+     複数に書き、リロード・再入室時は必ず同じ識別子で前の席に復帰させる。 */
   var key = "hg2-player-id", id = null;
   try { id = localStorage.getItem(key); } catch(e){}
-  if (!id){ id = "p-" + rid() + "-" + Date.now().toString(36); try { localStorage.setItem(key, id); } catch(e){} }
+  if (!id){ try { id = sessionStorage.getItem(key); } catch(e){} }
+  if (!id){
+    try {
+      var m = document.cookie.match(new RegExp("(?:^|; )" + key + "=([^;]*)"));
+      if (m) id = decodeURIComponent(m[1]);
+    } catch(e){}
+  }
+  if (!id) id = "p-" + rid() + "-" + Date.now().toString(36);
+  try { localStorage.setItem(key, id); } catch(e){}
+  try { sessionStorage.setItem(key, id); } catch(e){}
+  try { document.cookie = key + "=" + encodeURIComponent(id) + "; max-age=31536000; path=/; SameSite=Lax"; } catch(e){}
   return id;
 }
 var me = { id: getPlayerId(), name: "" };
@@ -448,7 +460,7 @@ var S = null;               // {ver, hostId, seats, game, lastSeen}
 var SStamp = 0;
 var stateReceived = false;
 var presence = {};          // pid -> {name, ts, joinTs}
-var STALE_MS = 3 * 60 * 1000;
+var STALE_MS = 90 * 1000;
 var PRESENCE_ALIVE_MS = 20000;
 function initialShared(hostId){
   return { ver: VER, hostId: hostId, seats: [null,null,null,null], game: initialGame(), lastSeen: {} };
@@ -506,7 +518,9 @@ function applyAction(act){
       }
       if (g.phase === "playing") return "対局中は席に入れません";
       var existing = mustSeat(st, act.playerId);
-      if (existing !== null && existing !== act.seat) return "すでに別の席に座っています";
+      /* 同じ識別子での再入室は新しいプレイヤーとして追加しない（増殖防止）。
+         すでに座っている席がそのまま自分の席として復帰する。 */
+      if (existing !== null && existing !== act.seat) return null;
       var seat = st.seats[act.seat];
       if (seat && seat.pid !== act.playerId) return "その席は埋まっています";
       st.seats[act.seat] = { pid: act.playerId, name: guardName(act.name), cpu: false };
@@ -619,7 +633,13 @@ function applyAndPublish(act){
 
 /* ================= MQTT ================= */
 var BASE = "teremi-hiragajan/v1/main";
-var client = null, connected = false;
+var client = null, connected = false, mqttConnectedAt = 0;
+function mqttOpts(){
+  /* will: 接続が切れたら自分のプレゼンス（保持メッセージ）を消す。
+     これで「閉じた人の席」が残り続けず、ルームの空判定がすぐ効く。 */
+  return { clientId: "hg2-" + me.id + "-" + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000,
+    will: { topic: BASE + "/player/" + me.id, payload: "", qos: 1, retain: true } };
+}
 function setNet(txt, cls){
   var d = document.getElementById("net-dot"), t = document.getElementById("net-txt");
   if (d) d.className = "dot " + cls;
@@ -631,11 +651,10 @@ function pub(topic, obj, retain){
 }
 function connectMQTT(){
   if (typeof mqtt === "undefined"){ setNet("接続ライブラリを読み込めませんでした", "wait"); return; }
-  var opts = { clientId: "hg2-" + me.id + "-" + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000 };
-  try { client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", opts); } catch(e){ fallbackMQTT(); return; }
+  try { client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", mqttOpts()); } catch(e){ fallbackMQTT(); return; }
   var fell = false;
   client.on("connect", function(){
-    connected = true; setNet("みんなとつながってるよ", "on");
+    connected = true; mqttConnectedAt = Date.now(); setNet("みんなとつながってるよ", "on");
     client.subscribe(BASE + "/state", { qos:1 });
     client.subscribe(BASE + "/player/+", { qos:1 });
     client.subscribe(BASE + "/act", { qos:1 });
@@ -651,10 +670,9 @@ function connectMQTT(){
 function fallbackMQTT(){
   try { if (client) client.end(true); } catch(e){}
   if (typeof mqtt === "undefined") return;
-  var opts = { clientId: "hg2-" + me.id + "-" + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000 };
-  client = mqtt.connect("wss://test.mosquitto.org:8081/mqtt", opts);
+  client = mqtt.connect("wss://test.mosquitto.org:8081/mqtt", mqttOpts());
   client.on("connect", function(){
-    connected = true; setNet("みんなとつながってるよ（予備回線）", "on");
+    connected = true; mqttConnectedAt = Date.now(); setNet("みんなとつながってるよ（予備回線）", "on");
     client.subscribe(BASE + "/state", { qos:1 });
     client.subscribe(BASE + "/player/+", { qos:1 });
     client.subscribe(BASE + "/act", { qos:1 });
@@ -685,6 +703,13 @@ function sendAction(kind, payload){
   if (payload) for (var k in payload) act[k] = payload[k];
   if (!S){
     if (kind === "joinSeat" || kind === "resetTable"){
+      /* 接続直後は保持されたルーム状態がまだ届いていないことがある。
+         その間に新しいテーブルを作ってしまうと元のルームを上書きして
+         参加者がばらけるので、少し待ってから作る。 */
+      if (connected && !stateReceived && Date.now() - mqttConnectedAt < 2500){
+        showNotice("テーブルの様子を確認しています…少し待ってからもう一度押してね");
+        return;
+      }
       var err = applyAndPublish(act);
       if (err) showNotice(err);
       return;
@@ -703,7 +728,12 @@ function sendAction(kind, payload){
 }
 var lastAutoResetStamp = 0;
 function onMessage(topic, payload){
-  var txt = payload.toString(); if (!txt) return;
+  var txt = payload.toString();
+  if (!txt){
+    /* プレゼンスの空メッセージ＝その人が退出した合図（will／pagehideで送られる） */
+    if (topic.indexOf(BASE + "/player/") === 0) delete presence[topic.slice((BASE + "/player/").length)];
+    return;
+  }
   var data; try { data = JSON.parse(txt); } catch(e){ return; }
   if (topic === BASE + "/state"){
     if (!data || typeof data.stamp !== "number") return;
@@ -759,6 +789,52 @@ function showNotice(msg){
   if (el){ el.textContent = msg; el.classList.toggle("hidden", !msg); }
 }
 setInterval(function(){ publishPresence(); }, 5000);
+
+/* ================= ルームの後片付け =================
+   ・座っている人間が全員いなくなったら、ルームを初期状態にリセットする（ルームを壊す）。
+   ・ロビーでは、消えた人の席（ゴースト席）をドライバが片付ける。
+     リロードで識別子が変わってしまった人が戻ってきても、古い席が残らないので増殖しない。 */
+var GONE_MS = 45000, EMPTY_HOLD_MS = 12000;
+var emptySince = 0;
+function humanGone(st, pid){
+  if (pid === me.id) return false;
+  if (presenceAlive(pid)) return false;
+  var seen = Math.max(presenceSeen(pid), (st.lastSeen || {})[pid] || 0);
+  return Date.now() - seen > GONE_MS;
+}
+function roomEmpty(st){
+  var humans = st.seats.filter(function(s){ return s && !s.cpu; });
+  if (humans.length === 0) return st.seats.some(Boolean) || st.game.phase !== "lobby";
+  return humans.every(function(p){ return humanGone(st, p.pid); });
+}
+setInterval(function(){
+  if (!S || !connected) return;
+  if (roomEmpty(S)){
+    if (!emptySince) emptySince = Date.now();
+    if (Date.now() - emptySince >= EMPTY_HOLD_MS){
+      emptySince = 0;
+      S = initialShared(me.id);
+      publishState();
+      afterLocalChange();
+    }
+    return;
+  }
+  emptySince = 0;
+  if (amDriver() && S.game.phase === "lobby"){
+    var changed = false;
+    for (var i=0;i<SEAT_COUNT;i++){
+      var s = S.seats[i];
+      if (s && !s.cpu && humanGone(S, s.pid)){ S.seats[i] = null; changed = true; }
+    }
+    if (changed){ publishState(); afterLocalChange(); }
+  }
+}, 5000);
+/* ページを閉じたら自分のプレゼンスをすぐ消す（他の人の画面で席が早く空く） */
+window.addEventListener("pagehide", function(){
+  if (client && connected){
+    try { client.publish(BASE + "/player/" + me.id, "", { qos: 0, retain: true }); } catch(e){}
+  }
+});
 </script>
 
 <script>
